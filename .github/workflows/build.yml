@@ -30,8 +30,15 @@ jobs:
         run: ./scripts/build-privacy-page.py --check
 
   build:
-    name: Build (iOS Simulator)
-    runs-on: macos-latest
+    name: Build (${{ matrix.runner }})
+    # macos-latest carries the Xcode 26 line; xcode-27 is the image with the
+    # iOS 27 SDK, which App Store uploads require from April 2027. Build on
+    # both so an SDK break shows up here before it blocks a release.
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ macos-latest, xcode-27 ]
+    runs-on: ${{ matrix.runner }}
     steps:
       - name: Checkout
         uses: actions/checkout@v5
