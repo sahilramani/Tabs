@@ -9,7 +9,7 @@ heuristics may still change between releases.
 
 ## [Unreleased]
 
-## [0.3.1] - 2026-10-03
+## [0.3.1] - 2026-12-26
 
 ### Added
 - `scripts/make-icon-layers.py` splits the icon artwork into the four layers
@@ -17,10 +17,18 @@ heuristics may still change between releases.
   the source SVG lands in exactly one layer.
 
 ### Changed
+- CI builds and tests against the iOS 27 SDK (Xcode 27) as well as Xcode 26.
 - The site points at the open TestFlight beta instead of an App Store release
   that has not shipped, and no longer advertises iPad support.
 
 ### Fixed
+- Renewal reminders keep coming when Tabs isn't opened. Each subscription had
+  one reminder, and the next was only scheduled when the app came to the
+  foreground, so a forgotten subscription went quiet after one cycle. Tabs now
+  schedules the next three renewals and tops them up on every launch.
+- A store that can't be opened is moved aside instead of deleted. The app used
+  to remove the database and start empty; the old file now stays on the
+  device, and the schema is versioned so future model changes migrate.
 - The home and detail screens survive accessibility text sizes. The
   subscription name hyphenated mid-word, the price clipped to "$1 5.4", and
   the ALPHA badge truncated to "ALP..."; the spend figure, subscription name,
