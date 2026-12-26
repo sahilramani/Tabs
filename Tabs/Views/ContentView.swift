@@ -210,6 +210,7 @@ struct ContentView: View {
                 }
                 #endif
                 rollOverdueRenewals()
+                refreshUpcomingReminders()
                 await refreshReminderPermission()
             }
             .onChange(of: scenePhase) { _, newPhase in
@@ -490,6 +491,20 @@ struct ContentView: View {
         guard !moved.isEmpty else { return }
         Task {
             for subscription in moved {
+                await NotificationManager.shared.scheduleRenewalReminder(for: subscription)
+            }
+        }
+    }
+
+    /// Reschedules every active subscription's reminders once per launch.
+    /// Each launch tops the queue back up to the next few renewals, which
+    /// also refills any that iOS dropped past its 64-request cap and moves
+    /// reminders scheduled by older single-reminder builds onto the new ones.
+    private func refreshUpcomingReminders() {
+        let scheduled = activeSubscriptions.filter { $0.notificationIdentifier != nil }
+        guard !scheduled.isEmpty else { return }
+        Task {
+            for subscription in scheduled {
                 await NotificationManager.shared.scheduleRenewalReminder(for: subscription)
             }
         }
