@@ -48,6 +48,8 @@ jobs:
         if: matrix.download
         run: |
           df -h / | tail -1
+          # Starts the simulator service, which the download needs running.
+          xcrun simctl list runtimes
           xcodebuild -downloadPlatform iOS -buildVersion ${{ matrix.ios }}
 
       - name: Create the simulator

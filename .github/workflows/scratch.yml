@@ -22,7 +22,11 @@ jobs:
       - name: Simulator
         run: |
           sudo xcode-select -s /Applications/Xcode_26.3.app
-          xcodebuild -downloadPlatform iOS -buildVersion 17.5 | tail -2
+          xcrun simctl list runtimes
+          for attempt in 1 2 3; do
+            xcodebuild -downloadPlatform iOS -buildVersion 17.5 > /tmp/download.txt && break
+            tail -2 /tmp/download.txt; sleep 10
+          done
           UDID=$(./scripts/create-simulator.py "iPhone SE (3rd generation)" 17.5)
           xcrun simctl boot "$UDID"
           echo "UDID=$UDID" >> "$GITHUB_ENV"
