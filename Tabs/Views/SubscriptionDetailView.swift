@@ -24,10 +24,9 @@ struct SubscriptionDetailView: View {
     @ScaledMetric(relativeTo: .title) private var nameSize: CGFloat = 28
     @ScaledMetric(relativeTo: .footnote) private var dotSize: CGFloat = 6
     @Bindable var subscription: Subscription
+    /// Returns to the list, after a cancel or delete.
+    let goBack: () -> Void
 
-    /// Set to go back to the list after a cancel or delete. Those have dealt
-    /// with the reminder, so `onDisappear` leaves it alone.
-    @State private var isLeaving = false
     /// Snapshot of the billing-relevant fields when this screen appeared, so
     /// the reminder is only re-scheduled on the way out if something changed.
     @State private var entrySnapshot: BillingSnapshot?
@@ -118,11 +117,10 @@ struct SubscriptionDetailView: View {
         // is still active and a billing field actually changed — no churn on a
         // plain look-and-back.
         .onDisappear {
-            guard !isLeaving, subscription.isActive, entrySnapshot != currentSnapshot else { return }
+            guard subscription.isActive, entrySnapshot != currentSnapshot else { return }
             let subscription = subscription
             Task { await NotificationManager.shared.scheduleRenewalReminder(for: subscription) }
         }
-        .dismiss(when: isLeaving)
     }
 
     // MARK: - Header
@@ -307,9 +305,7 @@ struct SubscriptionDetailView: View {
             }
 
             if !subscription.charges.isEmpty {
-                NavigationLink {
-                    ChargesListView(subscription: subscription)
-                } label: {
+                NavigationLink(value: Route.charges(of: subscription.id)) {
                     valueRow("Matched charges", value: "\(subscription.charges.count)", chevron: false)
                         .monospacedDigit()
                 }
@@ -373,7 +369,7 @@ struct SubscriptionDetailView: View {
     private func moveToTrash() {
         subscription.moveToTrash()
         NotificationManager.shared.cancelReminder(for: subscription)
-        isLeaving = true
+        goBack()
     }
 
     /// Soft-cancel and return to the list. The `isActive` guard in
@@ -381,7 +377,7 @@ struct SubscriptionDetailView: View {
     private func markCancelled() {
         subscription.cancelledAt = .now
         NotificationManager.shared.cancelReminder(for: subscription)
-        isLeaving = true
+        goBack()
     }
 
     /// Restore in place: clear the cancelled flag, roll the renewal up to the
@@ -402,7 +398,7 @@ struct SubscriptionDetailView: View {
 
 /// The statement lines a subscription was detected from — the evidence view
 /// pushed from the "Matched charges" row.
-private struct ChargesListView: View {
+struct ChargesListView: View {
     let subscription: Subscription
 
     var body: some View {
@@ -448,7 +444,8 @@ private struct ChargesListView: View {
                     ChargeRecord(amount: 15.49, date: .now.addingTimeInterval(-86_400 * 18), rawLine: "NETFLIX.COM  -15.49"),
                     ChargeRecord(amount: 15.49, date: .now.addingTimeInterval(-86_400 * 48), rawLine: "NETFLIX.COM  -15.49"),
                 ]
-            )
+            ),
+            goBack: {}
         )
     }
     .modelContainer(for: Subscription.self, inMemory: true)

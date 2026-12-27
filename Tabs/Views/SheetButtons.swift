@@ -2,9 +2,10 @@
 //  SheetButtons.swift
 //  Tabs
 //
-//  Buttons for the bar of a sheet: the system's symbols from iOS 26 on, words
-//  before that. iPhone Duo relies on the symbols. It keeps them on the side of
-//  the screen, while a button with only a word scrolls away with the title.
+//  Buttons in sheets. Those in the bar show the system's symbols from iOS 26
+//  on, and words before that. iPhone Duo relies on the symbols. It keeps them
+//  on the side of the screen, while a button with only a word scrolls away with
+//  the title.
 //
 //  PRIVACY: purely presentational. No I/O, no network.
 //
@@ -30,6 +31,15 @@ struct SheetButton: View {
         } else {
             Button(title, action: action)
         }
+    }
+}
+
+extension View {
+    /// For buttons that scroll along with the sheet they are in. From iOS 18
+    /// on, those also fire when the finger on them scrolls the sheet or pulls
+    /// it down. A tap gesture of their own makes them let go again.
+    func ignoresDrags() -> some View {
+        simultaneousGesture(TapGesture())
     }
 }
 

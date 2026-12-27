@@ -11,6 +11,7 @@
 //  workflow.
 //
 
+import UIKit
 import XCTest
 
 @MainActor
@@ -40,6 +41,7 @@ final class ScreenTests: XCTestCase {
     private var app = XCUIApplication()
     /// Names the current walk in attachments and failures.
     private var walk = ""
+    private var isDark = false
     private var maxPages = 1
     /// Layout faults found on the way, reported together at the end.
     private var faults: [String] = []
@@ -52,11 +54,11 @@ final class ScreenTests: XCTestCase {
 
     // MARK: - Every screen
 
-    func testStandardLight() { walkEveryScreen(.standard, .light) }
-    func testStandardDark() { walkEveryScreen(.standard, .dark) }
-    func testXXXLarge() { walkEveryScreen(.xxxLarge, .dark) }
-    func testAccessibilitySize() { walkEveryScreen(.accessibility, .light) }
-    func testLargestSize() { walkEveryScreen(.largest, .dark) }
+    func testStandardLight() { walkEveryScreen(.standard) }
+    func testStandardDark() { walkEveryScreen(.standard, isDark: true) }
+    func testXXXLarge() { walkEveryScreen(.xxxLarge, isDark: true) }
+    func testAccessibilitySize() { walkEveryScreen(.accessibility) }
+    func testLargestSize() { walkEveryScreen(.largest, isDark: true) }
 
     /// On iPhone Duo's inner display. No simulator up to iOS 27.2 lets a test
     /// move its hinge, so unfold it by hand first.
@@ -67,8 +69,8 @@ final class ScreenTests: XCTestCase {
         // Both displays are listed, and the one that is off captures black.
         display = XCUIScreen.screens.max { area(of: $0) < area(of: $1) } ?? .main
         posture = "unfolded-"
-        walkEveryScreen(.standard, .light)
-        walkEveryScreen(.largest, .dark)
+        walkEveryScreen(.standard)
+        walkEveryScreen(.largest, isDark: true)
     }
 
     private func area(of screen: XCUIScreen) -> CGFloat {
@@ -76,9 +78,9 @@ final class ScreenTests: XCTestCase {
         return size.width * size.height
     }
 
-    private func walkEveryScreen(_ size: TextSize, _ appearance: XCUIDevice.Appearance) {
-        XCUIDevice.shared.appearance = appearance
-        walk = "\(posture)\(size)-\(appearance == .dark ? "dark" : "light")"
+    private func walkEveryScreen(_ size: TextSize, isDark: Bool = false) {
+        self.isDark = isDark
+        walk = "\(posture)\(size)-\(isDark ? "dark" : "light")"
         maxPages = size.pages
 
         launch(size)
@@ -211,6 +213,59 @@ final class ScreenTests: XCTestCase {
         XCTAssertFalse(row("Netflix").exists, "Netflix is still listed")
     }
 
+    // MARK: - Touches
+
+    /// Rows beside the add button open, and the list scrolls from there. A bar
+    /// around the button once kept those touches to itself on iOS 18 and 26.
+    func testRowsBesideTheAddButton() {
+        walk = "beside the add button"
+        launch(.standard, "--seed-demo")
+        let screen = app.windows.firstMatch
+        let spot = CGPoint(x: screen.frame.midX, y: app.buttons["Add subscriptions"].firstMatch.frame.midY)
+        let finger = screen.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: spot.x, dy: spot.y))
+        func rowThere() -> XCUIElement? {
+            ["Netflix", "Spotify", "iCloud+", "Disney+", "Notion", "Hulu"].map(row)
+                .first { $0.exists && $0.frame.insetBy(dx: 0, dy: 4).contains(spot) }
+        }
+        for _ in 1...4 where rowThere() == nil { drag(by: 0.06) }
+        guard let target = rowThere() else { return XCTFail("No row is beside the add button") }
+
+        finger.tap()
+        XCTAssertTrue(app.buttons["Edit"].waitForExistence(timeout: 5), "A row beside the add button didn't open")
+        goBack()
+
+        let before = target.frame.minY
+        let end = finger.withOffset(CGVector(dx: 0, dy: -150))
+        finger.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.3)
+        XCTAssertLessThan(target.frame.minY, before - 20, "The list doesn't scroll from beside the add button")
+    }
+
+    /// A finger that pulls a sheet down or scrolls it hasn't picked the button
+    /// it landed on. From iOS 18 on it has, unless the button says otherwise.
+    func testPullingASheetPicksNothing() {
+        continueAfterFailure = true
+        walk = "pulling"
+        launch(.standard)
+        app.buttons["Add subscriptions"].firstMatch.tap()
+        let option = element("Scan a screenshot")
+        pull(option, by: 120)
+        XCTAssertTrue(option.isHittable, "Pulling the import sheet down picked an option")
+
+        launch(.standard)
+        app.buttons["Settings and about"].tap()
+        pull(scrollDown(to: element("Developer")), by: 120)
+        XCTAssertEqual(app.state, .runningForeground, "Pulling About down opened its link")
+
+        launch(.standard, "--seed-review")
+        let circle = app.buttons["Include Netflix"], charges = app.buttons["View detected charges"].firstMatch
+        for distance in [120, -120] as [CGFloat] {
+            pull(circle, by: distance)
+            XCTAssertEqual(circle.value as? String, "selected", "Moving the review by \(distance) deselected Netflix")
+            pull(charges, by: distance)
+            XCTAssertFalse(element("NETFLIX.COM").exists, "Moving the review by \(distance) showed its charges")
+        }
+    }
+
     /// The only test on the real store: what was there stays there.
     func testListSurvivesARelaunch() {
         app.launchArguments = ["--seed-demo"]
@@ -233,6 +288,7 @@ final class ScreenTests: XCTestCase {
 
     private func launch(category: String, _ arguments: [String] = []) {
         app.launchArguments = ["--in-memory", "-UIPreferredContentSizeCategoryName", category] + arguments
+        if isDark { app.launchArguments.append("--dark") }
         app.launch()
         XCTAssertTrue(app.navigationBars.firstMatch.waitForExistence(timeout: 60), "Tabs didn't launch at \(walk)")
     }
@@ -332,7 +388,20 @@ final class ScreenTests: XCTestCase {
         let screen = app.windows.firstMatch
         let start = screen.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
         let end = screen.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6 - min(max(part, -0.3), 0.3)))
-        start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0.1)
+        start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .default, thenHoldForDuration: 0.5)
+    }
+
+    /// Puts a finger on `element` and moves it down, or up when `distance` is
+    /// negative, then lifts it.
+    private func pull(_ element: XCUIElement, by distance: CGFloat) {
+        XCTAssertTrue(element.waitForExistence(timeout: 5))
+        // A sheet that is still sliding in ignores touches.
+        Thread.sleep(forTimeInterval: 1)
+        let start = element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let end = start.withOffset(CGVector(dx: 0, dy: distance))
+        start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.3)
+        // Whatever it picked by mistake needs a moment to show.
+        Thread.sleep(forTimeInterval: 2)
     }
 
     /// Attaches the screen page by page, stopping once a swipe moves nothing.
@@ -357,8 +426,20 @@ final class ScreenTests: XCTestCase {
             faults += items
                 .filter { $0.frame.minX < -1 || $0.frame.maxX > width + 1 }
                 .map { "\(walk) \(screen): \"\($0.label)\" runs off the side" }
-            reportClippedText(on: screen)
+            if (brightness(of: shot.image) < 0.5) != isDark {
+                faults.append("\(walk) \(screen): not in \(isDark ? "dark" : "light") mode")
+            }
         }
+    }
+
+    /// From 0, all black, to 1, all white.
+    private func brightness(of image: UIImage) -> CGFloat {
+        var pixel: UInt8 = 0
+        CGContext(
+            data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 1,
+            space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue
+        )?.draw(image.cgImage!, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        return CGFloat(pixel) / 255
     }
 
     /// What there is to read or tap, and the width it has to fit in.
@@ -375,16 +456,5 @@ final class ScreenTests: XCTestCase {
         // From the windows, because the app itself reports the size of iPhone
         // Duo's cover display even when unfolded.
         return (collect(root), root.children.map(\.frame.maxX).max() ?? root.frame.maxX)
-    }
-
-    /// Printed for a person to judge, because the audit also lists text that
-    /// has only scrolled partly out of view.
-    private func reportClippedText(on screen: String) {
-        try? app.performAccessibilityAudit(for: .textClipped) { issue in
-            // A text field's own text is its value.
-            let text = issue.element.map { $0.label.isEmpty ? "\($0.value ?? "")" : $0.label } ?? ""
-            print("AUDIT \(self.walk) \(screen): \(issue.compactDescription) \"\(text)\"")
-            return true
-        }
     }
 }

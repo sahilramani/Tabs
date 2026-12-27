@@ -68,13 +68,14 @@ struct ContentView: View {
     // a stable identity (avoids re-presentation loops from recomputed IDs).
     @State private var reviewItem: DraftsBox?
 
+    /// The screens open on top of this one.
+    @State private var path: [Route] = []
+
     #if DEBUG
     /// The `--seed-*` arguments fire once per launch. `.task` re-runs whenever
     /// this view reappears (e.g. popping back from a detail push), which would
     /// otherwise re-present the demo screen forever.
     @State private var hasSeededLaunchScreen = false
-    /// Subscription pushed by `--seed-detail`.
-    @State private var seededDetail: Subscription?
     #endif
 
     // Error alert state.
@@ -127,25 +128,16 @@ struct ContentView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             ZStack {
                 subscriptionList
                 if isScanning { scanningOverlay }
             }
             .readableColumn(title: "Tabs", titleMode: .large)
-            .modifier(AddButtonBar(
-                // The import sheet is glass, so the button would show through.
-                isHidden: isScanning || isShowingImportSheet,
-                background: Color(uiColor: subscriptions.isEmpty ? .systemBackground : .systemGroupedBackground)
-            ) {
-                // The empty message has a button of its own, and at
-                // accessibility text sizes this one would cover the message.
-                if !(subscriptions.isEmpty && dynamicTypeSize.isAccessibilitySize) {
-                    addButton
-                        .padding(.trailing, 20)
-                        .padding(.bottom, 30)
-                }
-            })
+            .overlay(alignment: .bottom) {
+                if hasAddButton { addButtonBar }
+            }
+            .navigationDestination(for: Route.self) { screen(for: $0) }
             // Folders and PDFs can also be dragged in from Finder (Catalyst)
             // or another app (iPad). Decoded via NSItemProvider's file-url
             // representation — the typed `dropDestination(for: URL.self)`
@@ -164,8 +156,8 @@ struct ContentView: View {
             .toolbar {
                 if !trashedSubscriptions.isEmpty {
                     ToolbarItem(placement: .topBarLeading) {
-                        NavigationLink {
-                            TrashView()
+                        Button {
+                            path = [.trash]
                         } label: {
                             Image(systemName: "trash")
                         }
@@ -213,13 +205,6 @@ struct ContentView: View {
             .sheet(isPresented: $isShowingAbout) {
                 AboutView()
             }
-            #if DEBUG
-            // Programmatic push for `--seed-detail`; the rows themselves use
-            // plain destination-builder links, which can't be driven from code.
-            .navigationDestination(item: $seededDetail) { subscription in
-                SubscriptionDetailView(subscription: subscription)
-            }
-            #endif
             // Keep renewal dates current: roll past-due dates forward by their
             // cycle on launch and whenever the app becomes active again.
             .task {
@@ -302,7 +287,63 @@ struct ContentView: View {
         }
     }
 
+    // MARK: - Pushed screens
+
+    @ViewBuilder
+    private func screen(for route: Route) -> some View {
+        switch route {
+        case .subscription(let id):
+            if let subscription = subscriptions.first(where: { $0.id == id }) {
+                SubscriptionDetailView(subscription: subscription, goBack: goBack)
+            }
+        case .charges(let id):
+            if let subscription = subscriptions.first(where: { $0.id == id }) {
+                ChargesListView(subscription: subscription)
+            }
+        case .trash:
+            TrashView(goBack: goBack)
+        }
+    }
+
+    /// Closes the front screen. Screens call this instead of `\.dismiss`, which
+    /// iOS 17 replaces on every layout pass, rebuilding any screen that reads it.
+    private func goBack() {
+        _ = path.popLast()
+    }
+
     // MARK: - Floating add button
+
+    /// The empty message has a button of its own, and at accessibility text
+    /// sizes this one would cover the message.
+    private var hasAddButton: Bool {
+        !(subscriptions.isEmpty && dynamicTypeSize.isAccessibilitySize)
+    }
+
+    /// What the add button takes up at the bottom of the screen. What scrolls
+    /// there keeps as much free at its end.
+    private static let addButtonBarHeight: CGFloat = 104
+
+    /// The add button, above rows that fade out on their way under it, so that
+    /// it never sits on top of a price.
+    ///
+    /// An overlay, because a `safeAreaInset` (iOS 18) and a `safeAreaBar`
+    /// (iOS 26) keep the touches beside the button from the rows there.
+    private var addButtonBar: some View {
+        let background = Color(uiColor: subscriptions.isEmpty ? .systemBackground : .systemGroupedBackground)
+        // The import sheet is glass, so the button would show through.
+        let isHidden = isScanning || isShowingImportSheet
+        return ZStack(alignment: .bottomTrailing) {
+            LinearGradient(colors: [background.opacity(0), background], startPoint: .top, endPoint: .center)
+                .ignoresSafeArea(edges: .bottom)
+                .allowsHitTesting(false)
+            addButton
+                .padding(.trailing, 20)
+                .padding(.bottom, 30)
+        }
+        .frame(height: Self.addButtonBarHeight)
+        .opacity(isHidden ? 0 : 1)
+        .animation(.easeInOut(duration: 0.2), value: isHidden)
+    }
 
     /// The 60 pt circular entry point to the import sheet — Liquid Glass on
     /// iOS 26, a plain accent circle earlier.
@@ -346,6 +387,7 @@ struct ContentView: View {
                         .font(.footnote)
                         .foregroundStyle(Theme.accent)
                 }
+                .padding(.bottom, hasAddButton ? Self.addButtonBarHeight : 0)
             }
         } else {
             List {
@@ -367,9 +409,7 @@ struct ContentView: View {
 
                 Section("Active") {
                     ForEach(activeSubscriptions) { subscription in
-                        NavigationLink {
-                            SubscriptionDetailView(subscription: subscription)
-                        } label: {
+                        NavigationLink(value: Route.subscription(subscription.id)) {
                             SubscriptionRow(subscription: subscription)
                         }
                         // Soft cancel (keeps history) leads; trashing trails —
@@ -393,9 +433,7 @@ struct ContentView: View {
                 if !cancelledSubscriptions.isEmpty {
                     Section("Cancelled") {
                         ForEach(cancelledSubscriptions) { subscription in
-                            NavigationLink {
-                                SubscriptionDetailView(subscription: subscription)
-                            } label: {
+                            NavigationLink(value: Route.subscription(subscription.id)) {
                                 SubscriptionRow(subscription: subscription)
                             }
                             .swipeActions(edge: .trailing) {
@@ -416,6 +454,7 @@ struct ContentView: View {
                 }
             }
             .listStyle(.insetGrouped)
+            .contentMargins(.bottom, Self.addButtonBarHeight, for: .scrollContent)
         }
     }
 
@@ -784,7 +823,7 @@ struct ContentView: View {
         if arguments.contains("--seed-detail") {
             // `subscriptions` is queried sorted by renewal date, so this is the
             // top row of the Active section.
-            seededDetail = activeSubscriptions.first
+            path = activeSubscriptions.prefix(1).map { .subscription($0.id) }
         }
     }
 
@@ -821,53 +860,6 @@ struct ContentView: View {
         ]
     }
     #endif
-}
-
-/// Hosts the floating add button as a bottom bar, so rows fade out on their
-/// way under it and the last one scrolls clear. iOS 26 has a bar for this;
-/// earlier it is an inset that fades to the list's background. Either way,
-/// touches beside the button reach the list.
-private struct AddButtonBar<AddButton: View>: ViewModifier {
-    let isHidden: Bool
-    /// What is behind the content, for rows to fade to.
-    let background: Color
-    @ViewBuilder let button: AddButton
-
-    func body(content: Content) -> some View {
-        #if compiler(>=6.2)
-        if #available(iOS 26, *) {
-            content
-                .safeAreaBar(edge: .bottom) { bar }
-                .scrollEdgeEffectStyle(.soft, for: .bottom)
-        } else {
-            fallback(content: content)
-        }
-        #else
-        fallback(content: content)
-        #endif
-    }
-
-    private var bar: some View {
-        HStack {
-            Spacer(minLength: 0)
-            button
-        }
-        .opacity(isHidden ? 0 : 1)
-        .animation(.easeInOut(duration: 0.2), value: isHidden)
-    }
-
-    private func fallback(content: Content) -> some View {
-        content.safeAreaInset(edge: .bottom, spacing: 0) {
-            bar.background {
-                LinearGradient(
-                    colors: [background.opacity(0), background],
-                    startPoint: .top, endPoint: .center
-                )
-                .ignoresSafeArea(edges: .bottom)
-                .allowsHitTesting(false)
-            }
-        }
-    }
 }
 
 /// The floating add button's chrome: Liquid Glass on iOS 26, a plain accent

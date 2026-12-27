@@ -152,6 +152,7 @@ struct ImportSheetView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .ignoresDrags()
     }
 
     private var divider: some View {

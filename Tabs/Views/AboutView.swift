@@ -120,6 +120,7 @@ struct AboutView: View {
                 .font(.tabsSubhead)
                 .padding(.vertical, Theme.Space.m)
             }
+            .ignoresDrags()
         }
         .padding(.horizontal, Theme.Space.l)
         .background(

@@ -85,7 +85,7 @@ Tabs/
 │   ├── PDFDocumentPicker.swift        # UIDocumentPickerViewController (PDFs + folders)
 │   ├── NameField.swift                # Editable name that wraps instead of scrolling away
 │   ├── SheetButtons.swift             # Close, cancel, and save buttons in the bar of a sheet
-│   ├── DismissWhen.swift              # Leaves a pushed screen without freezing iOS 17
+│   ├── Route.swift                    # The screens that open on top of the home screen
 │   └── BrandStyle.swift               # Deterministic monogram avatars (no bundled logos)
 ├── DesignSystem/
 │   ├── Theme.swift                    # Semantic colors, type ramp, spacing, glass surface

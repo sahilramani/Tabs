@@ -322,6 +322,7 @@ private struct CandidateCard: View {
                     selectionCircle
                 }
                 .buttonStyle(.plain)
+                .ignoresDrags()
                 .accessibilityLabel("Include \(draft.name)")
                 .accessibilityValue(draft.isSelected ? "selected" : "not selected")
 
@@ -397,6 +398,7 @@ private struct CandidateCard: View {
                     )
                 }
                 .buttonStyle(.plain)
+                .ignoresDrags()
                 .accessibilityLabel("View detected charges")
             }
 
