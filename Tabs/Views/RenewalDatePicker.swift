@@ -41,11 +41,9 @@ struct RenewalDatePicker: View {
                 displayedComponents: .date
             )
             .datePickerStyle(.graphical)
-            // Any larger and the names of the weekdays touch. The rest of the
-            // calendar hardly grows from here on.
-            .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-            // Lines the month up with the label above.
-            .padding(.horizontal, -12)
+            // Any larger and the names of the weekdays get close to touching.
+            // The rest of the calendar hardly grows from here on.
+            .dynamicTypeSize(...DynamicTypeSize.xLarge)
         }
     }
 
