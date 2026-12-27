@@ -1,7 +1,7 @@
 """Finds the first commit after 0.3.0 that hangs, for each scenario."""
 import os, shutil, subprocess, sys
 UDID = os.environ["UDID"]
-log = subprocess.run(["git", "log", "--reverse", "--format=%h %s", "v0.3.0..HEAD", "--", "Tabs"],
+log = subprocess.run(["git", "log", "--reverse", "--format=%h %s", "v0.3.0..51b9367", "--", "Tabs"],
                      capture_output=True, text=True, check=True).stdout
 commits = ["v0.3.0"] + [line.split()[0] for line in log.splitlines()]
 subjects = {line.split()[0]: line for line in log.splitlines()}
@@ -20,19 +20,22 @@ def test(index):
         print(f"== {commit} doesn't build", [l for l in build.stdout.splitlines() if "error:" in l][:3], flush=True)
         results[index] = {}
         return {}
-    subprocess.run(["xcrun", "simctl", "uninstall", UDID, "com.sahilramani.tabs"], capture_output=True)
-    run = subprocess.run(["xcodebuild", "test-without-building", *common, "-only-testing:TabsUITests/ScratchTests",
-                          "-collect-test-diagnostics", "never"], capture_output=True, text=True,
-                         env={**os.environ, "TEST_RUNNER_RUNS": "none:detail;none:walk"})
-    lines = [l for l in (run.stdout + run.stderr).splitlines() if "RESULT" in l]
-    print(f"== {subjects.get(commit, commit)}", *(lines or (run.stdout + run.stderr).splitlines()[-15:]), sep="\n  ", flush=True)
-    results[index] = {
-        scenario: any(f"none:{scenario} " in l and "HANGS" in l for l in lines)
-        for scenario in ("detail", "walk") if any(f"none:{scenario} " in l for l in lines)
-    }
+    print(f"== {subjects.get(commit, commit)}", flush=True)
+    results[index] = {}
+    for scenario in ("walk", "quick"):
+        # Older versions keep what they are seeded with, so each starts afresh.
+        subprocess.run(["xcrun", "simctl", "uninstall", UDID, "com.sahilramani.tabs"], capture_output=True)
+        run = subprocess.run(["xcodebuild", "test-without-building", *common, "-collect-test-diagnostics", "never",
+                              "-only-testing:TabsUITests/ScratchTests/test00"], capture_output=True, text=True,
+                             env={**os.environ, "TEST_RUNNER_RUNS": f"none:{scenario}"})
+        output = (run.stdout + run.stderr).splitlines()
+        if any(l.startswith("START") for l in output):
+            results[index][scenario] = not any(l.startswith("DONE") for l in output)
+        print(f"  {scenario}:", {True: "HANGS", False: "ok", None: "no result"}[results[index].get(scenario)],
+              *[l[:200] for l in output if "error:" in l][:2], flush=True)
     return results[index]
 
-for scenario in ("walk", "detail"):
+for scenario in ("walk", "quick"):
     good, bad = 0, len(commits) - 1
     if test(bad).get(scenario) is not True:
         print(f"## {scenario}: the newest commit doesn't hang", flush=True); continue

@@ -40,12 +40,10 @@ jobs:
       - name: Switches
         if: matrix.part == 'switches'
         env:
-          TEST_RUNNER_RUNS: "none:detail;none:walk;none:trash;noColumn:detail;noColumn:walk;noColumn:trash;\
-            noColumn-detail:detail;noColumn-detail:trash;noColumn-home:detail;noColumn-home:trash;noColumn-trash:trash;\
-            noColumn,noBar:detail;noColumn,noBar:trash;noBar:trash;\
-            noColumn,noDismiss-trash:trash;noColumn,noPredicate-trash:trash;noColumn,noQuery-trash:trash;noColumn,text-trash:trash;\
-            noDismiss-detail:detail;noScaled-detail:detail;text-detail:detail;noColumn,noDismiss-detail:detail;\
-            marginsOnly:detail;geometryOnly:detail;marginsOnly:trash;geometryOnly:trash;onDisk:walk"
+          TEST_RUNNER_RUNS: "fixed:walk;fixed:trash;fixed:quick;fixed:detail;old:walk;old:trash;old:quick;old:detail;\
+            old,noColumn:walk;old,noColumn-home:walk;old,noColumn-trash:walk;old,noBar:walk;old,noColumn,noBar:walk;\
+            old,noToolbar:walk;old,noPredicate:walk;old,marginsOnly:walk;old,geometryOnly:walk;\
+            fixed:walk;fixed:quick;old:walk;old,noBar:walk;old,noColumn:walk;fixed,onDisk:walk"
         run: |
           python3 /tmp/scratch/variants.py
           xcodebuild build-for-testing -scheme TabsUITests -destination "id=$UDID" \
@@ -58,7 +56,7 @@ jobs:
           xcodebuild test-without-building -scheme TabsUITests -destination "id=$UDID" \
             -derivedDataPath build/DerivedData -only-testing:TabsUITests/ScratchTests \
             -collect-test-diagnostics never > /tmp/test.txt 2>&1 || true
-          grep -E "RESULT|error:|encountered an error" /tmp/test.txt | cut -c1-240 || tail -30 /tmp/test.txt
+          grep -E "^START|^DONE|error:|encountered an error" /tmp/test.txt | cut -c1-240 || tail -30 /tmp/test.txt
           kill $WATCHDOG; pkill -f "log stream" || true; sleep 2
           echo "=== hangs"; cat /tmp/hangs.txt || true
           echo "=== body changes"; cat /tmp/changes.txt

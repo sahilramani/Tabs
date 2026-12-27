@@ -66,18 +66,14 @@ enum Scratch {
 
     @MainActor @ViewBuilder
     static func detail(_ subscription: Subscription) -> some View {
-        if has("noDismiss-detail") { DetailNoDismiss(subscription: subscription) }
-        else if has("noScaled-detail") { DetailNoScaled(subscription: subscription) }
-        else if has("text-detail") { Text("Plain") }
-        else { SubscriptionDetailView(subscription: subscription) }
+        if has("old") { DetailOld(subscription: subscription) } else { SubscriptionDetailView(subscription: subscription) }
     }
 
     @MainActor @ViewBuilder
     static func trash(_ trashed: [Subscription]) -> some View {
-        if has("noDismiss-trash") { TrashNoDismiss() }
-        else if has("noPredicate-trash") { TrashNoPredicate() }
-        else if has("noQuery-trash") { TrashNoQuery(trashed: trashed) }
-        else if has("text-trash") { Text("Plain") }
+        if has("old"), has("noPredicate") { TrashNoPredicate() }
+        else if has("old"), has("noToolbar") { TrashNoToolbar() }
+        else if has("old") { TrashOld() }
         else { TrashView() }
     }
 }
@@ -90,16 +86,24 @@ edit(trash, (".readableColumn()", '.scratchColumn("trash")', 1),
 text = trash.read_text()
 original = copy_of(text, "struct TrashView: View {", "/// A trashed subscription:")
 dismiss = "    @Environment(\\.dismiss) private var dismiss\n"
+context = "    @Environment(\\.modelContext) private var modelContext\n"
 query = """    @Query(filter: #Predicate<Subscription> { $0.deletedAt != nil })
     private var trashed: [Subscription]
 """
-assert original.count(dismiss) == 1 and original.count(query) == 1
+leave = "        .dismiss(when: sortedTrashed.isEmpty)\n"
+for part in (context, query, leave):
+    assert original.count(part) == 1, part
+old = original.replace(context, context + dismiss).replace(leave, """        .onChange(of: sortedTrashed.isEmpty) { _, isEmpty in
+            if isEmpty { dismiss() }
+        }
+""")
+toolbar = old[old.index("        .toolbar {\n"):old.index("        // Emptying the trash is the one irreversible")]
 copies = {
-    "TrashNoDismiss": original.replace(dismiss, "    private func dismiss() {}\n"),
-    "TrashNoPredicate": original.replace(query, """    @Query private var everything: [Subscription]
+    "TrashOld": old,
+    "TrashNoToolbar": old.replace(toolbar, ""),
+    "TrashNoPredicate": old.replace(query, """    @Query private var everything: [Subscription]
     private var trashed: [Subscription] { everything.filter(\\.isTrashed) }
 """),
-    "TrashNoQuery": original.replace(query, "    let trashed: [Subscription]\n    init(trashed: [Subscription]) { self.trashed = trashed }\n"),
 }
 trash.write_text(text + "\n" + "\n".join(
     copy.replace("struct TrashView: View {", f"struct {name}: View {{") for name, copy in copies.items()))
@@ -113,13 +117,12 @@ start = body + "        List {\n            Section {\n                header\n"
 assert text.count(start) == 1
 text = text.replace(start, traced + "        List {\n            Section {\n                header\n")
 original = copy_of(text, "struct SubscriptionDetailView: View {", "// MARK: - Matched charges")
-scaled = """    @ScaledMetric(relativeTo: .title) private var nameSize: CGFloat = 28
-    @ScaledMetric(relativeTo: .footnote) private var dotSize: CGFloat = 6
-"""
-assert original.count(dismiss) == 1 and original.count(scaled) == 1
+leave = "        .dismiss(when: isLeaving)\n"
+bindable = "    @Bindable var subscription: Subscription\n"
+assert original.count(leave) == 1 and original.count(bindable) == 1 and original.count("        isLeaving = true\n") == 2
 copies = {
-    "DetailNoDismiss": original.replace(dismiss, "    private func dismiss() {}\n"),
-    "DetailNoScaled": original.replace(scaled, "    private var nameSize: CGFloat { 28 }\n    private var dotSize: CGFloat { 6 }\n"),
+    "DetailOld": original.replace(leave, "").replace(bindable, bindable + dismiss)
+                         .replace("        isLeaving = true\n", "        dismiss()\n"),
 }
 detail.write_text(text + "\n" + "\n".join(
     copy.replace("struct SubscriptionDetailView: View {", f"struct {name}: View {{") for name, copy in copies.items()))
