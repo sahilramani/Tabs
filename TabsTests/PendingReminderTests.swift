@@ -24,6 +24,15 @@ final class PendingReminderTests: XCTestCase {
         )
         let granted = try await center.requestAuthorization(options: [.alert, .provisional])
         try XCTSkipUnless(granted, "Notifications are turned off for Tabs on this simulator")
+        // The app carries on when the center refuses a request, so say here
+        // why one would be refused.
+        let content = UNMutableNotificationContent()
+        content.title = "Test"
+        try await center.add(UNNotificationRequest(
+            identifier: "test",
+            content: content,
+            trigger: UNTimeIntervalNotificationTrigger(timeInterval: 3600, repeats: false)
+        ))
         center.removeAllPendingNotificationRequests()
     }
 

@@ -12,9 +12,11 @@ on:
       - .github/workflows/ios-versions.yml
       - 'TabsUITests/**'
 
+# A run that has started finishes, because its screenshots are worth having.
+# Only the newest one waits behind it.
 concurrency:
   group: ios-versions-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   test:

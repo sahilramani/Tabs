@@ -228,39 +228,45 @@ final class ScreenTests: XCTestCase {
         return element
     }
 
-    /// Attaches the screen page by page, stopping once a swipe changes nothing.
+    /// Attaches the screen page by page, stopping once a swipe moves nothing.
+    /// Text and controls must stay inside the screen's width.
     private func capture(_ screen: String, pages: Int? = nil) {
-        var previous: Data?
+        var previous: [String] = []
         for page in 1...(pages ?? maxPages) {
             if page > 1 { app.swipeUp() }
             // Let the push, sheet or scroll animation finish.
             Thread.sleep(forTimeInterval: 1)
             let shot = display.screenshot()
-            let data = shot.pngRepresentation
-            if data == previous { break }
-            previous = data
+            let width = app.frame.width
+            let items = textAndControls()
+            // Not the pixels: the fading scroll indicator changes those.
+            let layout = items.map { "\($0.label) \($0.frame)" }
+            if page > 1, layout == previous { break }
+            previous = layout
 
             let attachment = XCTAttachment(screenshot: shot, quality: .medium)
             attachment.name = "\(walk)-\(screen)-\(page)"
             attachment.lifetime = .keepAlways
             add(attachment)
-            findFaults(on: screen)
+            faults += items
+                .filter { $0.frame.minX < -1 || $0.frame.maxX > width + 1 }
+                .map { "\(walk) \(screen): \"\($0.label)\" runs off the side" }
+            reportClippedText(on: screen)
         }
     }
 
-    /// Text and controls stay inside the screen's width, and no text is cut off.
-    private func findFaults(on screen: String) {
-        if let root = try? app.snapshot() {
-            func check(_ element: XCUIElementSnapshot) {
-                if [.staticText, .button, .textField, .textView].contains(element.elementType),
-                   !element.frame.isEmpty,
-                   element.frame.minX < -1 || element.frame.maxX > root.frame.maxX + 1 {
-                    faults.append("\(walk) \(screen): \"\(element.label)\" runs off the side")
-                }
-                element.children.forEach(check)
-            }
-            check(root)
+    private func textAndControls() -> [XCUIElementSnapshot] {
+        func collect(_ element: XCUIElementSnapshot) -> [XCUIElementSnapshot] {
+            let isWanted = [.staticText, .button, .textField, .textView].contains(element.elementType)
+                && !element.frame.isEmpty
+            return (isWanted ? [element] : []) + element.children.flatMap(collect)
         }
+        return (try? app.snapshot()).map(collect) ?? []
+    }
+
+    /// Printed for a person to judge, because the audit also lists text that
+    /// has only scrolled partly out of view.
+    private func reportClippedText(on screen: String) {
         try? app.performAccessibilityAudit(for: .textClipped) { issue in
             print("AUDIT \(self.walk) \(screen): \(issue.compactDescription) \"\(issue.element?.label ?? "")\"")
             return true
