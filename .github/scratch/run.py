@@ -33,7 +33,7 @@ def run(name, times, label=""):
     ended = [l for l in lines if re.match(r"Test Case .*(passed|failed|skipped) \(", l)]
     passed = sum(" passed (" in l for l in ended)
     show(f"RESULT {name}{label}: {passed} of {times} passed in {time.time() - started:.0f} s")
-    show(*["  " + l[:300] for l in lines if re.search(r"^\w+: (SAVE|the first tap)|arrived as", l)], sep="\n")
+    show(*["  " + l[:300] for l in lines if re.search(r"^\w+: (typed|the first tap)", l)], sep="\n")
     if passed == int(times):
         return True
     if not ended:
@@ -123,6 +123,17 @@ if TESTS:
     for spec in TESTS:
         name, times = spec.split(":")
         run(name, times)
+if os.environ.get("DELAYED"):
+    replace("Tabs/Views/SubscriptionFields.swift", """                for _ in 1...20 {
+                    isFocused.wrappedValue = true
+                    try? await Task.sleep(for: .milliseconds(50))
+                    if isFocused.wrappedValue || Task.isCancelled { return }
+                }
+""", """                try? await Task.sleep(for: .milliseconds(700))
+                isFocused.wrappedValue = true
+""")
+    if build():
+        run("testMakingChanges", os.environ["DELAYED"], "-delayed")
 if PLAIN:
     replace("Tabs/Views/SheetButtons.swift", "simultaneousGesture(TapGesture())", "self")
     if build():
