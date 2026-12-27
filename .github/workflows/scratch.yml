@@ -1,13 +1,13 @@
 name: Scratch
 
-# Temporary: the alerts for the name and the price. Removed before merging.
+# Temporary: the sheet for the name and the price, and the calendar at large text. Removed before merging.
 
 on:
   pull_request:
     paths: [ .github/workflows/scratch.yml ]
 
 concurrency:
-  group: scratch-8-${{ github.ref }}
+  group: scratch-9-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -22,25 +22,31 @@ jobs:
             device: iPhone Duo
             runner: xcode-27
             xcode: '27.3'
-            tests: testMakingChanges:1 testXXXLarge:1
-          - name: '27.2'
-            ios: '27.2'
-            device: iPhone 18 Pro
-            runner: xcode-27
-            xcode: '27.3'
-            tests: testMakingChanges:1
+            tests: testMakingChanges:2 testManualEntry:1 testXXXLarge:1 testLargestSize:1 testStandardLight:1
           - name: '27.3'
             ios: '27.3'
             device: iPhone 18 Pro
             runner: xcode-27
             xcode: '27.3'
-            tests: testMakingChanges:1 testManualEntry:1 testXXXLarge:1 testLargestSize:1
+            tests: testMakingChanges:2 testManualEntry:1 testXXXLarge:1 testAccessibilitySize:1 testLargestSize:1 testStandardLight:1
           - name: 'SE 26.5'
             ios: '26.5'
             device: iPhone SE (3rd generation)
             runner: macos-26
             xcode: '26.6'
-            tests: testMakingChanges:1 testManualEntry:2 testXXXLarge:1 testLargestSize:1
+            tests: testMakingChanges:2 testManualEntry:2 testXXXLarge:1 testAccessibilitySize:1 testLargestSize:1 testStandardLight:1
+          - name: '17.5'
+            ios: '17.5'
+            device: iPhone SE (3rd generation)
+            runner: macos-15
+            xcode: '26.3'
+            tests: testImportAndSave:1 testMakingChanges:2 testManualEntry:1 testXXXLarge:1 testAccessibilitySize:1 testLargestSize:1
+          - name: '18.6'
+            ios: '18.6'
+            device: iPhone SE (3rd generation)
+            runner: macos-15
+            xcode: '26.3'
+            tests: testMakingChanges:2 testManualEntry:1 testXXXLarge:1 testAccessibilitySize:1 testLargestSize:1
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
     steps:
