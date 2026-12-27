@@ -210,7 +210,12 @@ final class ScreenTests: XCTestCase {
         guard pictures.element(boundBy: 2).waitForExistence(timeout: 30) else {
             throw XCTSkip("The three screenshots weren't added to the photo library today")
         }
-        for index in 0..<3 { pictures.element(boundBy: index).tap() }
+        // A sheet ignores taps while it slides in. And by position, because on
+        // iOS 26.5 the pictures in it are never hittable.
+        Thread.sleep(forTimeInterval: 1)
+        for index in 0..<3 {
+            pictures.element(boundBy: index).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        }
         app.buttons.matching(NSPredicate(format: "label IN {'Add', 'Done'}")).firstMatch.tap()
 
         // Netflix and Spotify are in more than one of them.
@@ -579,15 +584,16 @@ final class ScreenTests: XCTestCase {
     /// so once the element turns up it is dragged into view.
     private func scroll(to element: XCUIElement, isAbove: Bool) -> XCUIElement {
         _ = element.waitForExistence(timeout: 5)
-        // Rows behind the bar count as hittable too, but a tap there goes to
-        // the bar, or to the status bar, which scrolls to the top.
-        let bar = screen.frame.minY + screen.frame.height * 0.16
+        // Rows at the edges count as hittable too. But a tap there goes to the
+        // navigation bar, to the status bar, which scrolls to the top, or to
+        // the home indicator.
+        let reach = screen.frame.minY + screen.frame.height * 0.16...screen.frame.maxY - 40
         var lastY: CGFloat?
         for step in 1...60 {
             if element.exists {
                 let y = element.frame.midY
-                // Unless it doesn't go any lower.
-                if element.isHittable, y > bar || y == lastY { return element }
+                // Unless it doesn't go any further.
+                if element.isHittable, reach.contains(y) || y == lastY { return element }
                 lastY = y
                 drag(towardMiddle: element)
             } else if step <= 12 {
