@@ -25,11 +25,9 @@ struct SubscriptionDetailView: View {
     @ScaledMetric(relativeTo: .footnote) private var dotSize: CGFloat = 6
     @Bindable var subscription: Subscription
 
-    @Environment(\.dismiss) private var dismiss
-
-    /// Set when leaving via trash so `onDisappear` doesn't reschedule a reminder
-    /// for a record we just pulled out of tracking.
-    @State private var isDeleted = false
+    /// Set to go back to the list after a cancel or delete. Those have dealt
+    /// with the reminder, so `onDisappear` leaves it alone.
+    @State private var isLeaving = false
     /// Snapshot of the billing-relevant fields when this screen appeared, so
     /// the reminder is only re-scheduled on the way out if something changed.
     @State private var entrySnapshot: BillingSnapshot?
@@ -121,10 +119,11 @@ struct SubscriptionDetailView: View {
         // is still active and a billing field actually changed — no churn on a
         // plain look-and-back.
         .onDisappear {
-            guard !isDeleted, subscription.isActive, entrySnapshot != currentSnapshot else { return }
+            guard !isLeaving, subscription.isActive, entrySnapshot != currentSnapshot else { return }
             let subscription = subscription
             Task { await NotificationManager.shared.scheduleRenewalReminder(for: subscription) }
         }
+        .dismiss(when: isLeaving)
     }
 
     // MARK: - Header
@@ -373,10 +372,9 @@ struct SubscriptionDetailView: View {
     /// Move to the trash and return to the list. The record is kept and stays
     /// restorable from Trash; we cancel its pending reminder and leave.
     private func moveToTrash() {
-        isDeleted = true
         subscription.moveToTrash()
         NotificationManager.shared.cancelReminder(for: subscription)
-        dismiss()
+        isLeaving = true
     }
 
     /// Soft-cancel and return to the list. The `isActive` guard in
@@ -384,7 +382,7 @@ struct SubscriptionDetailView: View {
     private func markCancelled() {
         subscription.cancelledAt = .now
         NotificationManager.shared.cancelReminder(for: subscription)
-        dismiss()
+        isLeaving = true
     }
 
     /// Restore in place: clear the cancelled flag, roll the renewal up to the

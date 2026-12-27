@@ -15,7 +15,6 @@ import SwiftData
 
 struct TrashView: View {
     @Environment(\.modelContext) private var modelContext
-    @Environment(\.dismiss) private var dismiss
 
     /// Trashed records only. The query keeps this screen in sync as items are
     /// restored or permanently deleted.
@@ -89,9 +88,7 @@ struct TrashView: View {
             Text("This permanently removes every subscription in the trash, along with its detected charges. This can't be undone.")
         }
         // Once the trash is empty there's nothing left to manage — pop back.
-        .onChange(of: sortedTrashed.isEmpty) { _, isEmpty in
-            if isEmpty { dismiss() }
-        }
+        .dismiss(when: sortedTrashed.isEmpty)
     }
 
     /// Pull a record out of the trash. If it lands back in an active state,
