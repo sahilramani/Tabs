@@ -131,6 +131,18 @@ for variant in VARIANTS:
         probe(variant)
     except Exception as error:
         show("PROBE FAILED", variant, repr(error))
+if os.environ.get("TYPING"):
+    shutil.copy(".github/scratch/TypingTests.swift", "TabsUITests/")
+    if build():
+        for label, load in [("", 0), ("-busy", (os.cpu_count() or 3) + 1)]:
+            busy = [subprocess.Popen(["yes"], stdout=subprocess.DEVNULL) for _ in range(load)]
+            started = time.time()
+            lines = test("TypingTests/testTyping", f"build/typing{label}.xcresult")
+            for process in busy:
+                process.kill()
+            show(f"RESULT typing{label} in {time.time() - started:.0f} s, {os.cpu_count()} cores",
+                 *[l[:900] for l in lines if l.startswith("TYPING") or "error: -[" in l or re.match(r"Test Case .*(passed|failed)", l)],
+                 sep="\n  ")
 hangs = pathlib.Path("/tmp/hangs.txt")
 show("=== hangs", hangs.read_text() if hangs.exists() else "none")
 crashes()

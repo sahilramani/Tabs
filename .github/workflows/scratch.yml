@@ -1,13 +1,13 @@
 name: Scratch
 
-# Temporary: the last fixes at large text sizes, and iPhone Duo. Removed before merging.
+# Temporary: how a price loses a digit, and iPhone Duo. Removed before merging.
 
 on:
   pull_request:
     paths: [ .github/workflows/scratch.yml ]
 
 concurrency:
-  group: scratch-5-${{ github.ref }}
+  group: scratch-6-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -17,36 +17,18 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - name: 'Typing'
+            ios: '26.5'
+            device: iPhone SE (3rd generation)
+            runner: macos-26
+            xcode: '26.6'
+            typing: 'yes'
           - name: 'iPhone Duo'
             ios: '27.2'
             device: iPhone Duo
             runner: xcode-27
             xcode: '27.3'
             tests: testImportAndSave:1 testManualEntry:1 testMakingChanges:1 testScreensCloseWhenDone:1 testPullingASheetPicksNothing:1 testStandardLight:1 testXXXLarge:1 testAccessibilitySize:1 testLargestSize:1
-          - name: '27.3'
-            ios: '27.3'
-            device: iPhone 18 Pro
-            runner: xcode-27
-            xcode: '27.3'
-            tests: testStandardLight:1 testAccessibilitySize:1 testLargestSize:1
-          - name: 'SE 26.5'
-            ios: '26.5'
-            device: iPhone SE (3rd generation)
-            runner: macos-26
-            xcode: '26.6'
-            tests: testStandardLight:1 testAccessibilitySize:1 testLargestSize:1
-          - name: '18.6'
-            ios: '18.6'
-            device: iPhone SE (3rd generation)
-            runner: macos-15
-            xcode: '26.3'
-            tests: testAccessibilitySize:1 testLargestSize:1
-          - name: '17.5'
-            ios: '17.5'
-            device: iPhone SE (3rd generation)
-            runner: macos-15
-            xcode: '26.3'
-            tests: testStandardLight:1 testAccessibilitySize:1 testLargestSize:1
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
     steps:
@@ -70,6 +52,7 @@ jobs:
         env:
           TESTS: ${{ matrix.tests }}
           PLAIN: ${{ matrix.plain }}
+          TYPING: ${{ matrix.typing }}
           VARIANTS: ${{ matrix.variants }}
         run: |
           xcrun simctl bootstatus "$UDID" -b | tail -1
