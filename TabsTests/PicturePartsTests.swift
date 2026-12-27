@@ -29,13 +29,13 @@ final class PicturePartsTests: XCTestCase {
     }
 
     func testAPictureThatIsNotHighStaysWhole() {
-        for aspect in [0.1, 0.5, 0.75] as [CGFloat] {
+        for aspect in [0.1, 0.5, 1] as [CGFloat] {
             XCTAssertEqual(PictureParts(aspect: aspect).frames, [CGRect(x: 0, y: 0, width: 1, height: 1)])
         }
     }
 
     func testPartsCoverThePictureAndOverlap() {
-        for aspect in [0.76, 1, 1.33, 2.17, 20] as [CGFloat] {
+        for aspect in [1.01, 1.33, 2.17, 20] as [CGFloat] {
             let frames = PictureParts(aspect: aspect).frames
             XCTAssertEqual(frames.first?.minY, 0)
             XCTAssertEqual(try XCTUnwrap(frames.last).maxY, 1, accuracy: 0.000001)
@@ -62,7 +62,7 @@ final class PicturePartsTests: XCTestCase {
     /// Vision can read a merchant and an amount as one text in one part and as
     /// two in the next.
     func testALineThatWasReadInTwoWays() {
-        let parts = PictureParts(aspect: 1)
+        let parts = PictureParts(aspect: 1.5)
         let texts = parts.frames.enumerated().map { index, frame in
             let line = [text("Netflix", y: 0.5), text("$15.49", x: 0.8, y: 0.5)]
             return read(index == 0 ? line : [text("Netflix $15.49", x: 0.5, y: 0.5, width: 0.8)], in: frame)
@@ -73,7 +73,7 @@ final class PicturePartsTests: XCTestCase {
     /// In a photo taken at an angle, the end of one line is as high as the
     /// start of the next.
     func testLinesAtAnAngleStayApart() {
-        let parts = PictureParts(aspect: 1)
+        let parts = PictureParts(aspect: 1.5)
         let slope: CGFloat = 0.05
         let list = (0..<4).flatMap { index in
             let y = 0.42 + CGFloat(index) * 0.03

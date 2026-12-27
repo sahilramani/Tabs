@@ -4,9 +4,10 @@
 //
 //  PRIVACY: Pure on-device geometry. No network, no disk, no logging.
 //
-//  In a picture of a long list, Vision takes some of the names for upside down
-//  and misses others. It gets them right in a part with a few lines. The parts
-//  overlap, so that each line is whole in at least one of them.
+//  Vision reads a picture best when it is about as high as wide. In a screenshot
+//  it takes some names for upside down, and in a longer picture it finds half of
+//  the text or none. So it gets one part at a time. The parts overlap, so that
+//  each line is whole in at least one of them.
 //
 
 import CoreGraphics
@@ -18,9 +19,8 @@ struct PictureParts {
 
     /// - Parameter aspect: The height of the picture as a part of its width.
     init(aspect: CGFloat) {
-        // On a phone, a part is five lines high and shares almost two with the
-        // next one.
-        let height: CGFloat = 0.75, overlap: CGFloat = 0.25
+        // The part that two neighbors share is a line or two on a phone.
+        let height: CGFloat = 1, overlap: CGFloat = 0.25
         let count = max(1, ((aspect - overlap) / (height - overlap)).rounded(.up))
         let step = count > 1 ? (aspect - height) / (count - 1) : 0
         frames = (0..<Int(count)).map { index in
