@@ -472,17 +472,11 @@ final class ScreenTests: XCTestCase {
         XCTAssertTrue(calendar.waitForNonExistence(timeout: 5), "The calendar didn't close")
     }
 
-    /// Checks what arrived and types it again if it has to. A simulator that
-    /// brings up its keyboard for the first time can drop a key.
     private func enter(_ text: String, into field: XCUIElement) {
         field.tap()
         field.typeText(text)
-        func hasText() -> Bool { (field.value as? String ?? "").contains(text) }
-        if !hasText() {
-            print("\(walk): typed \(text), got \(field.value ?? "nothing")")
-            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: text.count) + text)
-        }
-        XCTAssertTrue(hasText(), "Typing \(text) left \(field.value ?? "nothing")")
+        let value = field.value as? String ?? ""
+        XCTAssertTrue(value.contains(text), "Typing \(text) left \(value)")
     }
 
     /// The field that takes what is typed.
