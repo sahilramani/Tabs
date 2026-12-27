@@ -23,4 +23,14 @@ enum CurrencyFormat {
     static func string(from amount: Decimal, code: String? = nil) -> String {
         amount.formatted(.currency(code: code ?? deviceCode))
     }
+
+    /// The amount in a string that `string(from:code:)` made or a person
+    /// typed, with or without the symbol, or `nil` when it isn't a number.
+    static func amount(in string: String, code: String? = nil) -> Decimal? {
+        let format = Decimal.FormatStyle.Currency(code: code ?? deviceCode)
+        if let amount = try? Decimal(string, format: format) { return amount }
+        // On iOS 17, it only knows the symbol of the region's own currency.
+        let number = string.filter { !$0.isLetter && !$0.isCurrencySymbol && !$0.isWhitespace }
+        return try? Decimal(number, format: format)
+    }
 }

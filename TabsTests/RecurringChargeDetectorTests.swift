@@ -56,7 +56,18 @@ final class RecurringChargeDetectorTests: XCTestCase {
         // Dates have no two-decimal tail; whole dollars lack the required cents.
         XCTAssertTrue(RecurringChargeDetector.moneyValues(in: "01/05/2026 ref 123456").isEmpty)
         XCTAssertTrue(RecurringChargeDetector.moneyValues(in: "2026-01-05 statement").isEmpty)
+        XCTAssertTrue(RecurringChargeDetector.moneyValues(in: "18.12.2026 Netflix").isEmpty)
         XCTAssertTrue(RecurringChargeDetector.moneyValues(in: "Pay $10 now").isEmpty)
+    }
+
+    func testMoneyValuesReadsThousandsWithoutACommaWhole() {
+        XCTAssertEqual(RecurringChargeDetector.moneyValues(in: "Rent 1234.56"), [Decimal(string: "1234.56")!])
+    }
+
+    func testMoneyValuesSkipsCreditsButNotThePlusOfAName() {
+        XCTAssertTrue(RecurringChargeDetector.moneyValues(in: "Payroll +$2,410.55").isEmpty)
+        XCTAssertTrue(RecurringChargeDetector.moneyValues(in: "Netflix + 15.49").isEmpty)
+        XCTAssertEqual(RecurringChargeDetector.moneyValues(in: "iCloud+ $2.99"), [Decimal(string: "2.99")!])
     }
 
     // MARK: - drafts(from:) end-to-end
@@ -76,9 +87,8 @@ final class RecurringChargeDetectorTests: XCTestCase {
         XCTAssertEqual(draft.name, "Netflix")
         XCTAssertEqual(draft.billingCycle, .monthly)
         XCTAssertEqual(draft.transactionCount, 3)
-        // Price is the average of all charges, rounded to two decimal places:
-        // (15.49 + 15.49 + 16.49) / 3 = 15.8233… → 15.82.
-        XCTAssertEqual(draft.price, Decimal(string: "15.82")!)
+        // The latest charge, because a new price stays.
+        XCTAssertEqual(draft.price, Decimal(string: "16.49")!)
         // Renewal is derived from the last charge but always rolled forward to
         // today or later, so never assert an absolute date here.
         XCTAssertGreaterThanOrEqual(draft.renewalDate, today)
@@ -139,6 +149,73 @@ final class RecurringChargeDetectorTests: XCTestCase {
         XCTAssertEqual(draft.name, "Spotify")
         XCTAssertEqual(draft.transactionCount, 1)
         XCTAssertEqual(draft.price, Decimal(string: "11.99")!)
+    }
+
+    func testChargeWithoutADateIsNotCountedAgain() throws {
+        // Two screenshots of one list overlap, and the second one starts below
+        // the date that its first charge belongs to.
+        let lines = [
+            StatementLine(text: "Netflix.com -$15.49", date: date(2026, 12, 18)),
+            StatementLine(text: "Netflix.com -$15.49"),
+            StatementLine(text: "Netflix.com -$15.49", date: date(2026, 11, 18)),
+        ]
+        let draft = try XCTUnwrap(detector.drafts(from: lines).first)
+        XCTAssertEqual(draft.transactions.map(\.date), [date(2026, 12, 18), date(2026, 11, 18)])
+    }
+
+    func testMerchantMisreadByOneLetterIsTheSame() {
+        let drafts = detector.drafts(from: """
+        10/05/26 PLANET FUNR $24.99
+        11/05/26 PLANET FUN $24.99
+        12/05/26 PLANET FUN $24.99
+        """)
+        XCTAssertEqual(drafts.map(\.name), ["Planet Fun"])
+        XCTAssertEqual(drafts.first?.transactionCount, 3)
+
+        let isSame = RecurringChargeDetector.isSameMerchant
+        for misread in ["planetfun", "planetfunr", "p1anetfun", "planetfu", "lanetfun"] {
+            XCTAssertTrue(isSame("planetfun", misread), misread)
+            XCTAssertTrue(isSame(misread, "planetfun"), misread)
+        }
+        for (one, other) in [("spotify", "shopify"), ("hulu", "hula"), ("shelloil", "shellgas"), ("netflix", "netflixes")] {
+            XCTAssertFalse(isSame(one, other), one)
+        }
+    }
+
+    func testKnownBrandsAreNotMixedUp() {
+        let keys = Set(SubscriptionKeywordCatalog.defaultRules.map { RecurringChargeDetector.key(for: $0.displayName) })
+        for key in keys {
+            XCTAssertEqual(keys.filter { RecurringChargeDetector.isSameMerchant($0, key) }, [key])
+        }
+    }
+
+    // MARK: - merchantName(in:) / merchantDescription(from:)
+
+    func testWrittenDatesAreNotPartOfTheMerchant() {
+        for date in ["Dec 18", "Dec 18, 2026", "Friday, December 18, 2026", "Fri, Dec 18", "18 Dec 2026", "12/18/26"] {
+            XCTAssertEqual(
+                RecurringChargeDetector.merchantDescription(from: "\(date) PLANET FUN $24.99"), "PLANET FUN", date
+            )
+        }
+    }
+
+    func testMerchantNameIgnoresHeadingsAndDates() {
+        XCTAssertEqual(detector.merchantName(in: "Trader Joe's"), "Trader Joe's")
+        for text in ["Today", "Friday, December 18", "Recent transactions", "Pending", "Search results"] {
+            XCTAssertNil(detector.merchantName(in: text), text)
+        }
+    }
+
+    func testKnownBrandStartsAWord() {
+        XCTAssertNil(detector.catalog.matchedBrand(in: "PAWS PET CARE 24.99"))
+        XCTAssertEqual(detector.catalog.matchedBrand(in: "PAWS AND AWS 24.99")?.displayName, "AWS")
+        XCTAssertEqual(detector.catalog.matchedBrand(in: "PAYPAL *NETFLIX 15.49")?.displayName, "Netflix")
+    }
+
+    func testKnownBrandWithASpaceThatIsNotThere() {
+        // Text recognition puts one between a digit and a letter, for example.
+        XCTAssertEqual(detector.merchantName(in: "1 PASSWORD.COM"), "1Password")
+        XCTAssertEqual(detector.merchantName(in: "You Tube Premium"), "YouTube Premium")
     }
 
     // MARK: - friendlyName(from:) / key(for:)
@@ -361,6 +438,31 @@ final class RecurringChargeDetectorTests: XCTestCase {
         let parsed = RecurringChargeDetector.firstDate(in: "12/31 PURCHASE COFFEE 13.99", now: now)
         let unwrapped = try XCTUnwrap(parsed)
         XCTAssertLessThanOrEqual(unwrapped, now)
+    }
+
+    func testFirstDateSkipsTheClock() {
+        XCTAssertNil(RecurringChargeDetector.firstDate(in: "9:41"))
+        XCTAssertNil(RecurringChargeDetector.firstDate(in: "9:41 PM"))
+    }
+
+    func testFirstDateKeepsTodayInTheMorning() throws {
+        // A date without a time is at noon, which was taken for the future.
+        let morning = try XCTUnwrap(Calendar.current.date(bySettingHour: 8, minute: 0, second: 0, of: date(2026, 6, 14)))
+        let found = try XCTUnwrap(RecurringChargeDetector.firstDate(in: "2026-06-14 NETFLIX.COM", now: morning))
+        XCTAssertEqual(Calendar.current.startOfDay(for: found), date(2026, 6, 14))
+    }
+
+    func testDayHeadingsAreInTheLastWeek() throws {
+        let yesterday = try XCTUnwrap(RecurringChargeDetector.firstDate(in: "Yesterday"))
+        XCTAssertTrue(Calendar.current.isDateInYesterday(yesterday))
+
+        let friday = Calendar.current.startOfDay(for: try XCTUnwrap(RecurringChargeDetector.firstDate(in: "Friday")))
+        XCTAssertEqual(Calendar.current.component(.weekday, from: friday), 6)
+        let days = try XCTUnwrap(Calendar.current.dateComponents([.day], from: friday, to: today).day)
+        XCTAssertTrue((0..<7).contains(days), "\(days) days ago")
+
+        // Not in a name.
+        XCTAssertNil(RecurringChargeDetector.firstDate(in: "Friday Harbor Coffee"))
     }
 
     func testIsJunkMerchantNameRejectsBoilerplateAndOCRShrapnel() {
@@ -652,102 +754,6 @@ final class RecurringChargeDetectorTests: XCTestCase {
         XCTAssertTrue(calendar.isDate(draft.renewalDate, inSameDayAs: date(2027, 6, 14)))
     }
 
-    // MARK: - ScanReviewView.plan — insert vs update on save
-
-    func testPlanTreatsDraftAsNewWhenOnlyMatchIsTrashed() {
-        // Re-importing a statement after deleting the subscription must add it
-        // back, not silently overwrite the hidden trashed record.
-        let trashed = Subscription(
-            name: "Amazon Prime", price: 151.68, billingCycle: .monthly,
-            renewalDate: date(2026, 7, 1), deletedAt: date(2026, 6, 14)
-        )
-        let draft = ScannedSubscriptionDraft(name: "Amazon Prime", price: 151.68)
-
-        let plan = ScanReviewView.plan(drafts: [draft], against: [trashed])
-
-        XCTAssertTrue(plan.updates.isEmpty)
-        XCTAssertEqual(plan.inserts.count, 1)
-        XCTAssertEqual(plan.inserts.first?.name, "Amazon Prime")
-    }
-
-    func testPlanUpdatesDraftMatchingLiveRecordInPlace() {
-        let live = Subscription(
-            name: "Netflix", price: 15.49, billingCycle: .monthly, renewalDate: date(2026, 7, 1)
-        )
-        let draft = ScannedSubscriptionDraft(name: "Netflix", price: 16.49)
-
-        let plan = ScanReviewView.plan(drafts: [draft], against: [live])
-
-        XCTAssertTrue(plan.inserts.isEmpty)
-        XCTAssertEqual(plan.updates.count, 1)
-        XCTAssertTrue(plan.updates.first?.0 === live)   // same record, updated in place
-    }
-
-    func testPlanInsertsBrandNewDraft() {
-        let draft = ScannedSubscriptionDraft(name: "Spotify", price: 11.99)
-
-        let plan = ScanReviewView.plan(drafts: [draft], against: [])
-
-        XCTAssertEqual(plan.inserts.count, 1)
-        XCTAssertTrue(plan.updates.isEmpty)
-    }
-
-    func testPlanSeparatesSameBrandDraftsByPrice() {
-        // One "Apple" record exists at $12.99. Re-importing surfaces two Apple
-        // drafts at different prices: the matching one updates in place, the
-        // other ($2.99 iCloud) is a distinct subscription and must be inserted —
-        // not collapsed onto the same record.
-        let appleOne = Subscription(
-            name: "Apple", price: Decimal(string: "12.99")!, billingCycle: .monthly,
-            renewalDate: date(2026, 7, 1)
-        )
-        let drafts = [
-            ScannedSubscriptionDraft(name: "Apple", price: Decimal(string: "12.99")!),
-            ScannedSubscriptionDraft(name: "Apple", price: Decimal(string: "2.99")!),
-        ]
-
-        let plan = ScanReviewView.plan(drafts: drafts, against: [appleOne])
-
-        XCTAssertEqual(plan.updates.count, 1)
-        XCTAssertEqual(plan.inserts.count, 1)
-        XCTAssertTrue(plan.updates.first?.0 === appleOne)
-        XCTAssertEqual(plan.updates.first?.1.price, Decimal(string: "12.99")!)
-        XCTAssertEqual(plan.inserts.first?.price, Decimal(string: "2.99")!)
-    }
-
-    func testPlanMatchesEachSameBrandDraftToItsOwnRecord() {
-        // Two distinct Apple plans already tracked; re-import maps each draft to
-        // its own record, never doubling one up.
-        let icloud = Subscription(name: "Apple", price: Decimal(string: "2.99")!,
-                                  billingCycle: .monthly, renewalDate: date(2026, 7, 1))
-        let appleOne = Subscription(name: "Apple", price: Decimal(string: "12.99")!,
-                                    billingCycle: .monthly, renewalDate: date(2026, 7, 1))
-        let drafts = [
-            ScannedSubscriptionDraft(name: "Apple", price: Decimal(string: "12.99")!),
-            ScannedSubscriptionDraft(name: "Apple", price: Decimal(string: "2.99")!),
-        ]
-
-        let plan = ScanReviewView.plan(drafts: drafts, against: [icloud, appleOne])
-
-        XCTAssertEqual(plan.updates.count, 2)
-        XCTAssertTrue(plan.inserts.isEmpty)
-        // $12.99 draft → appleOne; $2.99 draft → icloud.
-        XCTAssertTrue(plan.updates.contains { $0.0 === appleOne && $0.1.price == Decimal(string: "12.99")! })
-        XCTAssertTrue(plan.updates.contains { $0.0 === icloud && $0.1.price == Decimal(string: "2.99")! })
-    }
-
-    func testPlanTreatsModestPriceDriftOfOnePlanAsSameSubscription() {
-        // A single plan whose price ticked up between statements still dedupes.
-        let netflix = Subscription(name: "Netflix", price: Decimal(string: "15.49")!,
-                                   billingCycle: .monthly, renewalDate: date(2026, 7, 1))
-        let draft = ScannedSubscriptionDraft(name: "Netflix", price: Decimal(string: "16.49")!)
-
-        let plan = ScanReviewView.plan(drafts: [draft], against: [netflix])
-
-        XCTAssertEqual(plan.updates.count, 1)
-        XCTAssertTrue(plan.inserts.isEmpty)
-    }
-
     // MARK: - Trash / restore
 
     func testMoveToTrashHidesFromActiveAndMarksTrashed() {
@@ -819,6 +825,8 @@ final class RecurringChargeDetectorTests: XCTestCase {
         XCTAssertNotNil(shell, "regular-cadence varying-amount merchant should surface as a candidate")
         XCTAssertEqual(shell?.amountsVary, true)
         XCTAssertEqual(shell?.isSelected, false)
+        // The latest amount says nothing here, so it shows the average.
+        XCTAssertEqual(shell?.price, Decimal(string: "43.98")!)
     }
 
     func testIrregularSpendingIsStillDropped() {

@@ -19,13 +19,20 @@ TEAM ?= $(ASC_TEAM_ID)
 # Resolve a simulator at call time so the destination isn't pinned to one UDID.
 SIM = $(shell ./scripts/sim-udid.sh)
 
-.PHONY: test run device archive export upload beta clean help require-team
+.PHONY: test screens run device archive export upload beta clean help require-team
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | sed 's/:.*## /\t/' | sort
 
 test: ## Run the unit test suite on a simulator
 	xcodebuild test -scheme $(SCHEME) -destination "id=$(SIM)"
+
+screens: ## Open every screen at several text sizes; screenshots land in build/screens
+	rm -rf build/screens build/screens.xcresult
+	xcodebuild test -scheme TabsUITests -destination "id=$(SIM)" \
+		-derivedDataPath $(DERIVED) -resultBundlePath build/screens.xcresult \
+		-collect-test-diagnostics never; \
+		status=$$?; ./scripts/export-screens.py build/screens.xcresult build/screens; exit $$status
 
 run: ## Build, install, and launch on a simulator (SEED=1 for demo data; SCREEN=import|review|detail to open a screen)
 	xcodebuild build -scheme $(SCHEME) -destination "id=$(SIM)" -derivedDataPath $(DERIVED)

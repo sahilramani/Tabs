@@ -70,12 +70,17 @@ struct BrandAvatar: View {
 
     var body: some View {
         let tint = BrandStyle.color(for: name)
-        Text(BrandStyle.monogram(for: name))
-            .font(.system(size: size * 0.42, weight: .semibold))
-            .foregroundStyle(tint)
+        Circle()
+            .fill(tint.opacity(0.20))
+            .strokeBorder(tint.opacity(0.35), lineWidth: 1)
             .frame(width: size, height: size)
-            .background(tint.opacity(0.20), in: Circle())   // fill 20% of tint
-            .overlay(Circle().strokeBorder(tint.opacity(0.35), lineWidth: 1)) // border 35%
+            // An overlay, because the line between two rows of a list starts
+            // below the first text in them, which should be the name.
+            .overlay {
+                Text(BrandStyle.monogram(for: name))
+                    .font(.system(size: size * 0.42, weight: .semibold))
+                    .foregroundStyle(tint)
+            }
             .accessibilityHidden(true)
     }
 }

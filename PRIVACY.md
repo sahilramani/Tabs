@@ -23,6 +23,9 @@ is verifiable: there are no `URLSession`/network imports in the app target,
 and the [privacy manifest](Tabs/PrivacyInfo.xcprivacy) declares no data
 collection and no tracking.
 
+If you back up your iPhone, to iCloud or to a computer, that backup includes
+the app's data, as it does for every app. It is yours, and Tabs can't see it.
+
 ## Data retention and deletion
 
 Your data lives only in the app's local store. Deleting a subscription moves

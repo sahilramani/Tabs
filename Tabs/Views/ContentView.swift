@@ -25,8 +25,7 @@ struct ContentView: View {
     @Query(sort: \Subscription.renewalDate, order: .forward)
     private var subscriptions: [Subscription]
 
-    private static let maxListWidth: CGFloat = 600
-    @State private var listWidth: CGFloat = 0
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     /// The on-device scanner. Stateless, so a single shared instance is fine.
     private let scanner = LocalStatementScannerService()
@@ -40,12 +39,13 @@ struct ContentView: View {
     @State private var isShowingImportSheet = false
     @State private var pendingImportAction: ImportAction?
     @State private var isShowingPhotoPicker = false
-    @State private var photoItem: PhotosPickerItem?
+    @State private var photoItems: [PhotosPickerItem] = []
     @State private var isShowingPDFPicker = false
     @State private var isShowingFolderPicker = false
     @State private var isScanning = false
     @State private var scanStatusText = ""
-    @State private var scanStep = ""
+    /// How many of the picked documents have been read.
+    @State private var scanProgress: (done: Int, total: Int) = (0, 1)
     /// The in-flight scan, held so the overlay's Cancel button can stop it.
     @State private var scanTask: Task<Void, Never>?
 
@@ -62,22 +62,30 @@ struct ContentView: View {
     // Review sheet state. Held as a single identifiable value so the sheet has
     // a stable identity (avoids re-presentation loops from recomputed IDs).
     @State private var reviewItem: DraftsBox?
+    /// Set when the review found nothing and the user wants to add it by hand.
+    @State private var isPendingManualEntry = false
+
+    /// The screens open on top of this one.
+    @State private var path: [Route] = []
 
     #if DEBUG
     /// The `--seed-*` arguments fire once per launch. `.task` re-runs whenever
     /// this view reappears (e.g. popping back from a detail push), which would
     /// otherwise re-present the demo screen forever.
     @State private var hasSeededLaunchScreen = false
-    /// Subscription pushed by `--seed-detail`.
-    @State private var seededDetail: Subscription?
     #endif
 
     // Error alert state.
     @State private var errorMessage: String?
 
-    /// True when the user denied notification permission, so renewal reminders
-    /// silently won't fire — surfaced as a banner with a path to Settings.
-    @State private var remindersDisabled = false
+    /// True when renewal reminders silently won't fire — surfaced as a banner
+    /// with a path to Settings. Only nags when there's something to remind about.
+    private var remindersDisabled: Bool {
+        #if DEBUG
+        if CommandLine.arguments.contains("--seed-reminders-off") { return true }
+        #endif
+        return NotificationManager.shared.areRemindersOff && !activeSubscriptions.isEmpty
+    }
 
     @Environment(\.openURL) private var openURL
 
@@ -117,17 +125,17 @@ struct ContentView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             ZStack {
                 subscriptionList
                 if isScanning { scanningOverlay }
             }
-            .overlay(alignment: .bottomTrailing) {
-                addButton
-                    .padding(.trailing, 20)
-                    .padding(.bottom, 30)
-                    .opacity(isScanning ? 0 : 1)
+            .readableColumn(title: "Tabs", titleMode: .large)
+            // The empty message has a button of its own.
+            .overlay(alignment: .bottom) {
+                if !subscriptions.isEmpty { addButtonBar }
             }
+            .navigationDestination(for: Route.self) { screen(for: $0) }
             // Folders and PDFs can also be dragged in from Finder (Catalyst)
             // or another app (iPad). Decoded via NSItemProvider's file-url
             // representation — the typed `dropDestination(for: URL.self)`
@@ -143,16 +151,15 @@ struct ContentView: View {
                 }
                 return true
             }
-            .navigationTitle("Tabs")
             .toolbar {
                 if !trashedSubscriptions.isEmpty {
                     ToolbarItem(placement: .topBarLeading) {
-                        NavigationLink {
-                            TrashView()
+                        Button {
+                            path = [.trash]
                         } label: {
                             Image(systemName: "trash")
                         }
-                        .accessibilityLabel("Trash, \(trashedSubscriptions.count) items")
+                        .accessibilityLabel("Trash, \(trashedSubscriptions.count) item\(trashedSubscriptions.count == 1 ? "" : "s")")
                     }
                 }
                 if #available(iOS 26.0, *) {
@@ -196,16 +203,8 @@ struct ContentView: View {
             .sheet(isPresented: $isShowingAbout) {
                 AboutView()
             }
-            #if DEBUG
-            // Programmatic push for `--seed-detail`; the rows themselves use
-            // plain destination-builder links, which can't be driven from code.
-            .navigationDestination(item: $seededDetail) { subscription in
-                SubscriptionDetailView(subscription: subscription)
-            }
-            #endif
             // Keep renewal dates current: roll past-due dates forward by their
-            // cycle on launch and whenever the app becomes active again. Also
-            // re-check reminder permission (the user may toggle it in Settings).
+            // cycle on launch and whenever the app becomes active again.
             .task {
                 #if DEBUG
                 if !hasSeededLaunchScreen {
@@ -214,25 +213,22 @@ struct ContentView: View {
                 }
                 #endif
                 refreshRenewals()
-                await refreshReminderPermission()
             }
             .onChange(of: scenePhase) { _, newPhase in
-                if newPhase == .active {
-                    refreshRenewals()
-                    Task { await refreshReminderPermission() }
-                }
+                if newPhase == .active { refreshRenewals() }
             }
-            // Image path: PhotosPicker binds a selected item; we load its data
-            // and hand it to Vision.
+            // Image path: PhotosPicker binds the selected items; we load their
+            // data and hand it to Vision. Several, because one screen of a bank
+            // app rarely shows a charge twice.
             .photosPicker(
                 isPresented: $isShowingPhotoPicker,
-                selection: $photoItem,
+                selection: $photoItems,
                 matching: .images,
                 photoLibrary: .shared()
             )
-            .onChange(of: photoItem) { _, newItem in
-                guard let newItem else { return }
-                handlePickedPhoto(newItem)
+            .onChange(of: photoItems) { _, newItems in
+                guard !newItems.isEmpty else { return }
+                handlePickedPhotos(newItems)
             }
             // PDF path — just PDFs; the folder path presents its own picker so
             // each import-sheet entry does one obvious thing.
@@ -260,12 +256,13 @@ struct ContentView: View {
                 .ignoresSafeArea()
             }
             // Review path: presented once drafts exist.
-            .sheet(item: $reviewItem) { box in
+            .sheet(item: $reviewItem, onDismiss: performPendingManualEntry) { box in
                 ScanReviewView(
                     drafts: box.drafts,
                     sourceLabel: box.source,
                     statementCount: box.statementCount,
-                    sourceNoun: box.sourceNoun
+                    sourceNoun: box.sourceNoun,
+                    onAddManually: { isPendingManualEntry = true }
                 )
             }
             .alert(
@@ -290,7 +287,58 @@ struct ContentView: View {
         }
     }
 
+    // MARK: - Pushed screens
+
+    @ViewBuilder
+    private func screen(for route: Route) -> some View {
+        switch route {
+        case .subscription(let id):
+            if let subscription = subscriptions.first(where: { $0.id == id }) {
+                SubscriptionDetailView(subscription: subscription, goBack: goBack)
+            }
+        case .charges(let id):
+            if let subscription = subscriptions.first(where: { $0.id == id }) {
+                ChargesListView(subscription: subscription)
+            }
+        case .trash:
+            TrashView(goBack: goBack)
+        }
+    }
+
+    /// Closes the front screen. Screens call this instead of `\.dismiss`, which
+    /// iOS 17 replaces on every layout pass, rebuilding any screen that reads it.
+    private func goBack() {
+        _ = path.popLast()
+    }
+
     // MARK: - Floating add button
+
+    /// What the add button takes up at the bottom of the screen. What scrolls
+    /// there keeps as much free at its end.
+    private static let addButtonBarHeight: CGFloat = 104
+
+    /// The add button, above rows that fade out on their way under it, so that
+    /// it never sits on top of a price. The fade starts a little higher and is
+    /// complete halfway down the button.
+    ///
+    /// An overlay, because a `safeAreaInset` (iOS 18) and a `safeAreaBar`
+    /// (iOS 26) keep the touches beside the button from the rows there.
+    private var addButtonBar: some View {
+        let background = Color(uiColor: .systemGroupedBackground)
+        // The import sheet is glass, so the button would show through.
+        let isHidden = isScanning || isShowingImportSheet
+        return ZStack(alignment: .bottomTrailing) {
+            LinearGradient(colors: [background.opacity(0), background], startPoint: .top, endPoint: .center)
+                .ignoresSafeArea(edges: .bottom)
+                .allowsHitTesting(false)
+            addButton
+                .padding(.trailing, 20)
+                .padding(.bottom, 30)
+        }
+        .frame(height: Self.addButtonBarHeight + 24)
+        .opacity(isHidden ? 0 : 1)
+        .animation(.easeInOut(duration: 0.2), value: isHidden)
+    }
 
     /// The 60 pt circular entry point to the import sheet — Liquid Glass on
     /// iOS 26, a plain accent circle earlier.
@@ -312,21 +360,35 @@ struct ContentView: View {
     @ViewBuilder
     private var subscriptionList: some View {
         if subscriptions.isEmpty {
-            ContentUnavailableView {
-                Label("No subscriptions yet", systemImage: "creditcard.trianglebadge.exclamationmark")
-            } description: {
-                Text("Scan a screenshot or import a PDF bank statement to find subscriptions — all processed privately on your device.")
-            } actions: {
-                Button {
-                    isShowingImportSheet = true
-                } label: {
-                    Label("Add Subscriptions", systemImage: "plus")
-                }
-                .buttonStyle(.borderedProminent)
+            ScrollsWhenTall {
+                ContentUnavailableView {
+                    Label("No subscriptions yet", systemImage: "creditcard")
+                } description: {
+                    Text("Scan a screenshot or import a PDF bank statement to find subscriptions — all processed privately on your device.")
+                } actions: {
+                    Group {
+                        Button {
+                            isShowingImportSheet = true
+                        } label: {
+                            // The longest wording that fits on one line.
+                            ViewThatFits(in: .horizontal) {
+                                Label("Add Subscriptions", systemImage: "plus")
+                                Label("Add", systemImage: "plus")
+                            }
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .accessibilityLabel("Add Subscriptions")
 
-                Label("Your data never leaves this phone", systemImage: "lock.shield")
-                    .font(.footnote)
-                    .foregroundStyle(Theme.accent)
+                        Label("Your data never leaves this iPhone", systemImage: "lock.shield")
+                            .font(.footnote)
+                            .foregroundStyle(Theme.accent)
+                    }
+                    // iOS 17 makes the whole message as wide as the widest of
+                    // these on one line, at large text wider than the screen.
+                    .containerRelativeFrame(.horizontal) { width, _ in
+                        width - 2 * Theme.Space.xxxl
+                    }
+                }
             }
         } else {
             List {
@@ -348,9 +410,7 @@ struct ContentView: View {
 
                 Section("Active") {
                     ForEach(activeSubscriptions) { subscription in
-                        NavigationLink {
-                            SubscriptionDetailView(subscription: subscription)
-                        } label: {
+                        NavigationLink(value: Route.subscription(subscription.id)) {
                             SubscriptionRow(subscription: subscription)
                         }
                         // Soft cancel (keeps history) leads; trashing trails —
@@ -374,9 +434,7 @@ struct ContentView: View {
                 if !cancelledSubscriptions.isEmpty {
                     Section("Cancelled") {
                         ForEach(cancelledSubscriptions) { subscription in
-                            NavigationLink {
-                                SubscriptionDetailView(subscription: subscription)
-                            } label: {
+                            NavigationLink(value: Route.subscription(subscription.id)) {
                                 SubscriptionRow(subscription: subscription)
                             }
                             .swipeActions(edge: .trailing) {
@@ -397,16 +455,7 @@ struct ContentView: View {
                 }
             }
             .listStyle(.insetGrouped)
-            // Keep the last row clear of the floating add button.
-            .contentMargins(.bottom, 96, for: .scrollContent)
-            // On a wide screen (an unfolded iPhone Duo) hold the rows to a
-            // readable column so a name and its price stay together.
-            .contentMargins(
-                .horizontal,
-                listWidth > Self.maxListWidth + 40 ? (listWidth - Self.maxListWidth) / 2 : nil,
-                for: .scrollContent
-            )
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { listWidth = $0 }
+            .contentMargins(.bottom, Self.addButtonBarHeight, for: .scrollContent)
         }
     }
 
@@ -452,26 +501,37 @@ struct ContentView: View {
     /// Shown when notification permission is denied: renewal reminders won't
     /// fire, with a one-tap path to the system settings to turn them back on.
     private var reminderBanner: some View {
-        HStack(spacing: Theme.Space.m) {
+        let row = AnyLayout(HStackLayout(spacing: Theme.Space.m))
+        let column = AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Space.m))
+        // Larger text needs the width: first the button moves below it, then
+        // the icon above it.
+        let isButtonBelow = dynamicTypeSize > .xLarge
+        let banner = dynamicTypeSize.isAccessibilitySize ? column : row
+        let message = isButtonBelow ? column : row
+        return banner {
             Image(systemName: "bell.slash.fill")
                 .foregroundStyle(Theme.warning)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Renewal reminders are off")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Theme.label)
-                Text("Turn on notifications to get a heads-up before you're charged.")
-                    .font(.caption)
-                    .foregroundStyle(Theme.secondary)
-            }
-            Spacer(minLength: Theme.Space.s)
-            if let settingsURL = URL(string: UIApplication.openSettingsURLString) {
-                Button("Settings") { openURL(settingsURL) }
-                    .font(.caption.weight(.semibold))
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
-                    .tint(Theme.accent)
+                .accessibilityHidden(true)
+            message {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Renewal reminders are off")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Theme.label)
+                    Text("Turn on notifications to get a heads-up before you're charged.")
+                        .font(.caption)
+                        .foregroundStyle(Theme.secondary)
+                }
+                if !isButtonBelow { Spacer(minLength: Theme.Space.s) }
+                if let settingsURL = URL(string: UIApplication.openSettingsURLString) {
+                    Button("Settings") { openURL(settingsURL) }
+                        .font(.caption.weight(.semibold))
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                        .tint(Theme.accent)
+                }
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(Theme.Space.m)
         .background(
             RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous)
@@ -484,18 +544,12 @@ struct ContentView: View {
         .accessibilityElement(children: .combine)
     }
 
-    /// Refreshes the reminder-disabled banner from the live permission state.
-    private func refreshReminderPermission() async {
-        let enabled = await NotificationManager.shared.remindersEnabled()
-        // Only nag when there's actually something to remind about.
-        remindersDisabled = !enabled && !activeSubscriptions.isEmpty
-    }
-
     // MARK: - Renewal upkeep
 
     /// Rolls past-due renewal dates forward by their billing cycle, then brings
     /// the pending reminders in line. Runs on launch and on every return to
-    /// the foreground. Cancelled subscriptions stay at their last renewal.
+    /// the foreground, where notifications may have been turned on or off in
+    /// Settings. Cancelled subscriptions stay at their last renewal.
     private func refreshRenewals() {
         activeSubscriptions.forEach { $0.rollRenewalForward() }
         Task { await NotificationManager.shared.refreshReminders(in: modelContext) }
@@ -557,6 +611,13 @@ struct ContentView: View {
         }
     }
 
+    /// Runs after a review that found nothing is gone.
+    private func performPendingManualEntry() {
+        guard isPendingManualEntry else { return }
+        isPendingManualEntry = false
+        isShowingAddSheet = true
+    }
+
     /// Runs after the sample sheet is gone, matching how the pickers are
     /// presented — importing mid-dismissal drops the scanning overlay.
     private func performPendingSampleImport() {
@@ -575,67 +636,82 @@ struct ContentView: View {
     private var scanningOverlay: some View {
         ZStack {
             Color.black.opacity(0.28).ignoresSafeArea()
+            // Only the largest text makes the card taller than a small screen.
+            if dynamicTypeSize.isAccessibilitySize {
+                ScrollsWhenTall { scanningCard }
+            } else {
+                scanningCard
+            }
+        }
+        .transition(.opacity)
+    }
+
+    private var scanningCard: some View {
+        let isLarge = dynamicTypeSize.isAccessibilitySize
+        return VStack(spacing: Theme.Space.l) {
             VStack(spacing: Theme.Space.l) {
-                ProgressView()
-                    .controlSize(.large)
-                    .tint(Theme.accent)
+                // The largest text has no room for this and the bar below.
+                if !isLarge || scanCount == nil {
+                    ProgressView()
+                        .controlSize(.large)
+                        .tint(Theme.accent)
+                }
 
                 Text(scanStatusText.isEmpty ? "Reading your statement privately…" : scanStatusText)
                     .font(.tabsSubhead)
                     .foregroundStyle(Theme.label)
                     .multilineTextAlignment(.center)
 
-                // Thin indeterminate accent track.
-                ProgressView()
-                    .progressViewStyle(.linear)
-                    .tint(Theme.accent)
-                    .frame(height: 4)
+                if let scanCount {
+                    VStack(spacing: Theme.Space.s) {
+                        ProgressView(value: Double(scanProgress.done), total: Double(scanProgress.total))
+                            .tint(Theme.accent)
+                        Text(scanCount)
+                            .font(.caption2)
+                            .monospacedDigit()
+                            .foregroundStyle(Theme.secondary)
+                    }
+                }
 
-                // Rotating, reassuring step caption.
-                Text(scanStep)
-                    .font(.caption2)
-                    .foregroundStyle(Theme.secondary)
-                    .multilineTextAlignment(.center)
-                    .transition(.opacity)
-                    .id(scanStep)
-
-                Label("Nothing is uploaded", systemImage: "lock.fill")
-                    .font(.caption2)
-                    .foregroundStyle(Theme.accent)
-
-                Button("Cancel") { scanTask?.cancel() }
-                    .font(.subheadline.weight(.medium))
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                    .tint(Theme.secondary)
-                    .padding(.top, Theme.Space.xs)
+                // The largest text needs the room for the Cancel button.
+                if !isLarge { scanningPromise }
             }
-            .padding(Theme.Space.xxl)
-            .frame(maxWidth: 256)
-            .tabsGlass(26)
-            // Soft enough to read as elevation in light mode, not a blot.
-            .shadow(color: .black.opacity(0.3), radius: 24, y: 6)
-        }
-        .transition(.opacity)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("Scanning statement on device")
-        .accessibilityAddTraits(.updatesFrequently)
-        // Cycle the step caption while scanning.
-        .task(id: isScanning) {
-            guard isScanning else { return }
-            let steps = [
-                "Opening your statement",
-                "Reading text on-device",
-                "Matching recurring charges",
-                "Almost done"
-            ]
-            var index = 0
-            while !Task.isCancelled && isScanning {
-                withAnimation(.easeInOut(duration: 0.3)) { scanStep = steps[index] }
-                index = (index + 1) % steps.count
-                try? await Task.sleep(for: .seconds(1.1))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Scanning statement on device")
+            .accessibilityValue(scanCount ?? "")
+            .accessibilityAddTraits(.updatesFrequently)
+
+            Button("Cancel") { scanTask?.cancel() }
+                .font(.subheadline.weight(.medium))
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .tint(Theme.secondary)
+                .padding(.top, Theme.Space.xs)
+
+            // Last, so that a small screen shows the button without scrolling.
+            if isLarge {
+                scanningPromise
+                    .accessibilityHidden(true)
             }
         }
+        .padding(Theme.Space.xxl)
+        .frame(maxWidth: isLarge ? .infinity : 256)
+        .tabsGlass(26)
+        // Soft enough to read as elevation in light mode, not a blot.
+        .shadow(color: .black.opacity(0.3), radius: 24, y: 6)
+        .padding(.horizontal, Theme.Space.xl)
+    }
+
+    /// "2 of 5" while reading several documents.
+    private var scanCount: String? {
+        let (done, total) = scanProgress
+        return total > 1 ? "\(min(done + 1, total)) of \(total)" : nil
+    }
+
+    private var scanningPromise: some View {
+        Label("Nothing is uploaded", systemImage: "lock.fill")
+            .font(.caption2)
+            .foregroundStyle(Theme.accent)
     }
 
     // MARK: - Import handlers
@@ -656,22 +732,21 @@ struct ContentView: View {
         }
     }
 
-    private func handlePickedPhoto(_ item: PhotosPickerItem) {
-        runScan(source: "screenshot") {
-            guard let data = try await item.loadTransferable(type: Data.self) else {
-                throw StatementScanError.invalidImage
+    private func handlePickedPhotos(_ items: [PhotosPickerItem]) {
+        runScan(source: items.count == 1 ? "screenshot" : "screenshots") { onProgress in
+            try await scanner.scanImages(items, onProgress: onProgress) {
+                try await $0.loadTransferable(type: Data.self)
             }
-            return try await scanner.scanImage(data: data)
         } cleanup: {
-            photoItem = nil
+            photoItems = []
         }
     }
 
     private func handlePickedPDFs(_ urls: [URL]) {
         // The selection may include folders, so a count of picked items is
         // misleading — use a generic label that reads well for one or many.
-        runScan(source: "bank statements") {
-            try await scanner.scanPDFs(at: urls)
+        runScan(source: "bank statements") { onProgress in
+            try await scanner.scanPDFs(at: urls, onProgress: onProgress)
         }
     }
 
@@ -679,11 +754,12 @@ struct ContentView: View {
     /// thread, then either presents the review sheet or surfaces an error.
     private func runScan(
         source: String,
-        work: @escaping () async throws -> ScanBatch,
+        work: @escaping (@escaping ScanProgress) async throws -> ScanBatch,
         cleanup: (() -> Void)? = nil
     ) {
         withAnimation { isScanning = true }
         scanStatusText = "Reading your \(source) privately…"
+        scanProgress = (0, 1)
 
         scanTask = Task {
             defer {
@@ -692,7 +768,7 @@ struct ContentView: View {
                 cleanup?()
             }
             do {
-                let batch = try await work()
+                let batch = try await work { scanProgress = ($0, $1) }
                 // The user may have tapped Cancel while extraction ran; don't
                 // pop the review sheet for an abandoned scan.
                 guard !Task.isCancelled else { return }
@@ -730,14 +806,24 @@ struct ContentView: View {
     /// screenshots, without driving a real import:
     ///
     /// - `--seed-review` presents the review sheet with sample drafts.
+    /// - `--seed-nothing-found` presents it without any.
     /// - `--seed-import` presents the import sheet.
     /// - `--seed-detail` pushes the soonest-renewing active subscription,
     ///   so it needs `--seed-demo` (or a real store) to have anything to show.
+    /// - `--seed-scanning` shows the scan in progress, without one running.
+    ///
+    /// `--seed-reminders-off` shows the banner for denied notifications.
     private func seedLaunchScreen() {
         let arguments = CommandLine.arguments
-        if arguments.contains("--seed-review"), reviewItem == nil {
+        if arguments.contains("--seed-scanning") {
+            scanStatusText = "Reading your bank statements privately…"
+            scanProgress = (1, 4)
+            isScanning = true
+        }
+        let isNothingFound = arguments.contains("--seed-nothing-found")
+        if isNothingFound || arguments.contains("--seed-review"), reviewItem == nil {
             reviewItem = DraftsBox(
-                drafts: Self.demoReviewDrafts, source: "bank statements",
+                drafts: isNothingFound ? [] : Self.demoReviewDrafts, source: "bank statements",
                 statementCount: 3, sourceNoun: "statement"
             )
         }
@@ -745,9 +831,13 @@ struct ContentView: View {
             isShowingImportSheet = true
         }
         if arguments.contains("--seed-detail") {
-            // `subscriptions` is queried sorted by renewal date, so this is the
-            // top row of the Active section.
-            seededDetail = activeSubscriptions.first
+            // The top row of the Active section. Fetched, because `subscriptions`
+            // doesn't have what `--seed-demo` added a moment ago yet.
+            let active = ((try? modelContext.fetch(FetchDescriptor<Subscription>())) ?? []).filter(\.isActive)
+            active.forEach { $0.rollRenewalForward() }
+            if let soonest = active.min(by: { $0.renewalDate < $1.renewalDate }) {
+                path = [.subscription(soonest.id)]
+            }
         }
     }
 
@@ -827,7 +917,7 @@ private struct SubscriptionRow: View {
             if dynamicTypeSize.isAccessibilitySize {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 12) {
-                        BrandAvatar(name: subscription.name)
+                        avatar
                         nameAndSubtitle
                     }
                     priceAndCycle
@@ -835,7 +925,7 @@ private struct SubscriptionRow: View {
                 }
             } else {
                 HStack(spacing: 12) {
-                    BrandAvatar(name: subscription.name)
+                    avatar
                     nameAndSubtitle
                     Spacer()
                     priceAndCycle
@@ -843,17 +933,23 @@ private struct SubscriptionRow: View {
             }
         }
         .padding(.vertical, 4)
-        // A cancelled row reads as archived, not actionable.
-        .opacity(subscription.isActive ? 1 : 0.55)
         // One element for VoiceOver: "Netflix, renews in 3 days, $15.49".
         .accessibilityElement(children: .combine)
     }
+
+    // A cancelled row reads as archived, not actionable: the icon fades and
+    // the text turns gray, but stays dark enough to read.
+    private var avatar: some View {
+        BrandAvatar(name: subscription.name)
+            .opacity(subscription.isActive ? 1 : 0.55)
+    }
+    private var textColor: Color { subscription.isActive ? Theme.label : Theme.secondary }
 
     private var nameAndSubtitle: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(subscription.name)
                 .font(.headline)
-                .foregroundStyle(Theme.label)
+                .foregroundStyle(textColor)
             subtitle
                 .font(.footnote)
         }
@@ -865,8 +961,8 @@ private struct SubscriptionRow: View {
             Text(subscription.formattedPrice)
                 .font(.body.weight(.semibold))
                 .monospacedDigit()
-                .foregroundStyle(Theme.label)
-                .strikethrough(!subscription.isActive, color: Theme.tertiary)
+                .foregroundStyle(textColor)
+                .strikethrough(!subscription.isActive, color: Theme.secondary)
             if subscription.isActive, subscription.billingCycle != .monthly {
                 Text(subscription.billingCycle.shortSuffix)
                     .font(.caption2)
@@ -881,7 +977,7 @@ private struct SubscriptionRow: View {
     private var subtitle: some View {
         if let cancelledAt = subscription.cancelledAt {
             Text("Cancelled \(cancelledAt.formatted(.dateTime.month(.abbreviated).day()))")
-                .foregroundStyle(Theme.tertiary)
+                .foregroundStyle(Theme.secondary)
         } else {
             let days = subscription.daysUntilRenewal
             switch days {

@@ -26,8 +26,9 @@ To build from source instead, see [Requirements](#requirements).
 ## How it works
 
 1. **Import** a subscription any of four ways from the add sheet:
-   - **Scan a screenshot** — pick an image; Apple's **Vision** framework
-     (`VNRecognizeTextRequest`) OCRs it locally.
+   - **Scan a screenshot** — pick one or more images; Apple's **Vision**
+     framework (`VNRecognizeTextRequest`) OCRs them locally, and the text is put
+     back into rows from where it stands in the picture.
    - **Import a PDF statement** — **PDFKit** (`PDFDocument`) extracts the text
      locally.
    - **Import a folder** of statements at once — more history, stronger
@@ -36,7 +37,9 @@ To build from source instead, see [Requirements](#requirements).
 2. **Detect** — a heuristic parser groups statement lines by merchant, clusters
    them by amount, and surfaces the ones that behave like subscriptions.
 3. **Review** — a human-in-the-loop step. You edit the detected name, price, and
-   cycle before anything is saved.
+   cycle before anything is saved. Subscriptions you already track are updated
+   instead of added again, and a cancelled one that was charged anyway is
+   pointed out.
 4. **Save** — selected items are written to a local **SwiftData** store and a
    local renewal reminder is scheduled via `UNUserNotificationCenter`.
 
@@ -52,8 +55,9 @@ from the spend total, reminders stopped) or **deleted** — deletes move to a
 
 Open `Tabs.xcodeproj` and run on a device or simulator.
 
-> Note: Vision OCR returns no text on a blank simulator photo library — test the
-> screenshot path with a real statement image, or use the PDF path.
+> Note: a simulator's photo library has no statements in it. To test the
+> screenshot path, drag the made-up bank screens in `TabsTests/Screens` onto the
+> simulator.
 
 ## Project structure
 
@@ -70,25 +74,44 @@ Tabs/
 │   └── CurrencyFormat.swift           # Shared locale-aware currency formatting
 ├── Services/
 │   ├── LocalStatementScannerService.swift  # Vision + PDFKit extraction
+│   ├── StatementRows.swift                 # Charges from where text stands in a picture
 │   ├── RecurringChargeDetector.swift       # Recurring-charge heuristics
+│   ├── SubscriptionMatcher.swift           # Which drafts continue a saved subscription
 │   ├── SubscriptionKeywordCatalog.swift    # Modular brand registry (extend here)
 │   └── NotificationManager.swift           # Local renewal reminders
 ├── Views/
 │   ├── ContentView.swift              # Home: spend summary, active + cancelled lists
 │   ├── ImportSheetView.swift          # Add sheet: scan / PDF / folder / manual
 │   ├── ScanReviewView.swift           # Review/edit drafts, duplicate flags, save
-│   ├── SubscriptionDetailView.swift   # Edit price/cycle/renewal; cancel/restore/delete
+│   ├── SubscriptionDetailView.swift   # One subscription: billing, reminder; cancel/restore/delete
 │   ├── AddSubscriptionView.swift      # Manual entry form
+│   ├── EditSubscriptionView.swift     # Name and price of a saved subscription
+│   ├── SubscriptionFields.swift       # The name and price rows both forms share
+│   ├── SampleStatementsView.swift     # Bundled sample statements: read, then import
 │   ├── TrashView.swift                # Deleted subscriptions: restore or empty
 │   ├── AboutView.swift                # About sheet: version + privacy stance
 │   ├── PDFDocumentPicker.swift        # UIDocumentPickerViewController (PDFs + folders)
+│   ├── NameField.swift                # Editable name that wraps instead of scrolling away
+│   ├── RenewalDatePicker.swift        # Next renewal, with a calendar that opens below it
+│   ├── SheetButtons.swift             # Close, cancel, and save buttons in the bar of a sheet
+│   ├── Route.swift                    # The screens that open on top of the home screen
 │   └── BrandStyle.swift               # Deterministic monogram avatars (no bundled logos)
-├── DesignSystem/Theme.swift           # Semantic colors, type ramp, spacing, glass surface
+├── DesignSystem/
+│   ├── Theme.swift                    # Semantic colors, type ramp, spacing, glass surface
+│   └── FittingLayouts.swift           # Rows and messages that fit at every text size
 └── PrivacyInfo.xcprivacy              # App Store privacy manifest
 TabsTests/
 ├── RecurringChargeDetectorTests.swift # Detector, cycle-inference, and lifecycle tests
+├── ScreenshotScanTests.swift          # Reads the made-up bank screens in Screens/
+├── StatementRowsTests.swift           # Rows from the positions of texts
+├── SubscriptionMatcherTests.swift     # Importing the next statement
 ├── ReviewCaptionTests.swift           # Review-sheet caption copy
-└── SubscriptionReminderTests.swift    # Per-subscription reminder lead time + fire dates
+├── ModelStoreTests.swift              # The list survives upgrades and unreadable stores
+├── NameFieldTests.swift               # Names stay on one line of text
+├── SubscriptionReminderTests.swift    # Per-subscription reminder lead time + fire dates
+└── PendingReminderTests.swift         # What reaches the notification center
+TabsUITests/
+└── ScreenTests.swift                  # Every screen at several text sizes, with screenshots
 ```
 
 ## Extending detection

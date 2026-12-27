@@ -53,21 +53,46 @@ jobs:
           xcodebuild -version
           swift --version
 
-      - name: Build
+      # The configuration TestFlight gets. The tests below build the other one.
+      - name: Build for release
         run: |
           set -o pipefail
           xcodebuild clean build \
             -project Tabs.xcodeproj \
             -scheme Tabs \
+            -configuration Release \
             -destination 'generic/platform=iOS Simulator' \
             CODE_SIGNING_ALLOWED=NO
+
+      # The newest installed iOS: version-specific bugs show up there first.
+      - name: Pick a simulator
+        run: |
+          UDID=$(./scripts/sim-udid.sh)
+          xcrun simctl list devices available | grep -B 20 "$UDID" | grep -E -- "^-- iOS|$UDID" | tail -2
+          echo "DESTINATION=platform=iOS Simulator,id=$UDID" >> "$GITHUB_ENV"
 
       - name: Test
         run: |
           set -o pipefail
-          UDID=$(xcrun simctl list devices available | grep -oE 'iPhone[^(]*\(([0-9A-F-]{36})\)' | grep -oE '[0-9A-F-]{36}' | head -1)
           xcodebuild test \
             -project Tabs.xcodeproj \
             -scheme Tabs \
-            -destination "platform=iOS Simulator,id=$UDID" \
+            -destination "$DESTINATION" \
+            -collect-test-diagnostics never \
+            CODE_SIGNING_ALLOWED=NO
+
+      # The unit tests run inside an idle app, so this is what launches it.
+      - name: Launch, import and save
+        run: |
+          set -o pipefail
+          xcodebuild test \
+            -project Tabs.xcodeproj \
+            -scheme TabsUITests \
+            -destination "$DESTINATION" \
+            -only-testing:TabsUITests/ScreenTests/testImportAndSave \
+            -only-testing:TabsUITests/ScreenTests/testManualEntry \
+            -only-testing:TabsUITests/ScreenTests/testMakingChanges \
+            -only-testing:TabsUITests/ScreenTests/testReturnEndsEditing \
+            -only-testing:TabsUITests/ScreenTests/testListSurvivesARelaunch \
+            -collect-test-diagnostics never \
             CODE_SIGNING_ALLOWED=NO

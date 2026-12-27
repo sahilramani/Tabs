@@ -17,8 +17,12 @@ out = subprocess.run(
 devices = json.loads(out)["devices"]
 
 def runtime_rank(identifier: str):
-    m = re.search(r"iOS-(\d+)-(\d+)", identifier)
-    return (int(m.group(1)), int(m.group(2))) if m else (0, 0)
+    m = re.search(r"iOS-(\d+)-(\d+)(.*)", identifier)
+    if not m:
+        return (0, 0, False)
+    # A runtime made for one device (iPhone Duo's ends in "-iPhone19-4") ranks
+    # just below the regular runtime of the same version.
+    return (int(m.group(1)), int(m.group(2)), "iPhone" not in m.group(3))
 
 candidates = []
 for runtime, devs in devices.items():

@@ -14,8 +14,10 @@ import SwiftUI
 import SwiftData
 
 struct TrashView: View {
+    /// Returns to the list, once the trash is empty.
+    let goBack: () -> Void
+
     @Environment(\.modelContext) private var modelContext
-    @Environment(\.dismiss) private var dismiss
 
     /// Trashed records only. The query keeps this screen in sync as items are
     /// restored or permanently deleted.
@@ -63,19 +65,26 @@ struct TrashView: View {
                 .listStyle(.insetGrouped)
             }
         }
-        .navigationTitle("Trash")
-        .navigationBarTitleDisplayMode(.inline)
+        .readableColumn(title: "Trash")
         .toolbar {
             if !sortedTrashed.isEmpty {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Empty", role: .destructive) {
-                        isShowingEmptyConfirmation = true
-                    }
-                    .tint(Theme.destructive)
-                }
+                ToolbarItem(placement: .topBarTrailing) { emptyButton }
             }
         }
-        // Emptying the trash is the one irreversible step here, so it confirms.
+        // Once the trash is empty there's nothing left to manage — pop back.
+        .onChange(of: sortedTrashed.isEmpty) { _, isEmpty in
+            if isEmpty { goBack() }
+        }
+    }
+
+    /// Emptying the trash is the one irreversible step here, so it confirms.
+    /// The question is attached to the button, because from iOS 26 on it comes
+    /// out of whatever it is attached to.
+    private var emptyButton: some View {
+        Button("Empty", role: .destructive) {
+            isShowingEmptyConfirmation = true
+        }
+        .tint(Theme.destructive)
         .confirmationDialog(
             "Empty the trash?",
             isPresented: $isShowingEmptyConfirmation,
@@ -86,10 +95,6 @@ struct TrashView: View {
             }
         } message: {
             Text("This permanently removes every subscription in the trash, along with its detected charges. This can't be undone.")
-        }
-        // Once the trash is empty there's nothing left to manage — pop back.
-        .onChange(of: sortedTrashed.isEmpty) { _, isEmpty in
-            if isEmpty { dismiss() }
         }
     }
 
@@ -127,35 +132,61 @@ struct TrashView: View {
 private struct TrashRow: View {
     let subscription: Subscription
 
-    var body: some View {
-        HStack(spacing: 12) {
-            BrandAvatar(name: subscription.name)
+    /// Stacks at accessibility text sizes, like the rows on the home screen.
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-            VStack(alignment: .leading, spacing: 3) {
-                Text(subscription.name)
-                    .font(.tabsHeadline)
-                    .foregroundStyle(Theme.label)
-                if let deletedAt = subscription.deletedAt {
-                    HStack(spacing: Theme.Space.xs) {
-                        Image(systemName: "trash")
-                        Text("Deleted \(deletedAt.formatted(.dateTime.month().day()))")
+    var body: some View {
+        Group {
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 12) {
+                        avatar
+                        nameAndDate
                     }
-                    .font(.tabsCaption)
-                    .foregroundStyle(Theme.tertiary)
+                    price
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            } else {
+                HStack(spacing: 12) {
+                    avatar
+                    nameAndDate
+                    Spacer()
+                    price
                 }
             }
-
-            Spacer()
-
-            Text(subscription.formattedPrice)
-                .font(.body.weight(.semibold))
-                .monospacedDigit()
-                .foregroundStyle(Theme.secondary)
-                .strikethrough(true, color: Theme.tertiary)
         }
         .padding(.vertical, 4)
-        .opacity(0.7)
         .accessibilityElement(children: .combine)
+    }
+
+    /// Faded like a cancelled row's, beside text that stays readable.
+    private var avatar: some View {
+        BrandAvatar(name: subscription.name).opacity(0.55)
+    }
+
+    private var nameAndDate: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(subscription.name)
+                .font(.tabsHeadline)
+                .foregroundStyle(Theme.secondary)
+            if let deletedAt = subscription.deletedAt {
+                HStack(spacing: Theme.Space.xs) {
+                    Image(systemName: "trash")
+                        .accessibilityHidden(true)
+                    Text("Deleted \(deletedAt.formatted(.dateTime.month().day()))")
+                }
+                .font(.tabsCaption)
+                .foregroundStyle(Theme.secondary)
+            }
+        }
+    }
+
+    private var price: some View {
+        Text(subscription.formattedPrice)
+            .font(.body.weight(.semibold))
+            .monospacedDigit()
+            .foregroundStyle(Theme.secondary)
+            .strikethrough(true, color: Theme.secondary)
     }
 }
 
@@ -172,7 +203,7 @@ private struct TrashRow: View {
     container.mainContext.insert(sample)
 
     return NavigationStack {
-        TrashView()
+        TrashView(goBack: {})
     }
     .modelContainer(container)
 }

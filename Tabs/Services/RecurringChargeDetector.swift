@@ -16,6 +16,13 @@
 
 import Foundation
 
+/// A line of a statement.
+struct StatementLine: Equatable {
+    let text: String
+    /// Its date, where that isn't part of the text.
+    var date: Date?
+}
+
 struct RecurringChargeDetector {
 
     let catalog: SubscriptionKeywordCatalog
@@ -43,18 +50,22 @@ struct RecurringChargeDetector {
     /// different price points, e.g. Apple One + iCloud both as
     /// "APPLE.COM/BILL") → gate each cluster → one draft per surviving cluster.
     func drafts(from text: String) -> [ScannedSubscriptionDraft] {
-        let lines = text
+        drafts(from: text
             .components(separatedBy: .newlines)
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty }
+            .map { StatementLine(text: $0) })
+    }
 
+    func drafts(from lines: [StatementLine]) -> [ScannedSubscriptionDraft] {
         // Parse each line into a candidate charge.
         var order: [String] = []
         var groups: [String: [Charge]] = [:]
         for line in lines {
             guard let charge = charge(from: line) else { continue }
-            if groups[charge.key] == nil { order.append(charge.key) }
-            groups[charge.key, default: []].append(charge)
+            let key = order.first { Self.isSameMerchant($0, charge.key) } ?? charge.key
+            if groups[key] == nil { order.append(key) }
+            groups[key, default: []].append(charge)
         }
 
         // Build a draft per amount cluster that clears the subscription bar.
@@ -91,8 +102,12 @@ struct RecurringChargeDetector {
                 let renewalDate = dates.max().map { Self.nextRenewal(after: $0, cycle: cycle) }
 
                 return ScannedSubscriptionDraft(
-                    name: cluster.first?.displayName ?? key,
-                    price: Self.average(transactions.map(\.amount)),
+                    name: Self.mostCommon(cluster.map(\.displayName)) ?? key,
+                    // The latest charge, because a new price stays. An average
+                    // only says something about amounts that vary anyway.
+                    price: amountsVary
+                        ? Self.average(transactions.map(\.amount))
+                        : transactions.first?.amount ?? 0,
                     billingCycle: cycle,
                     currencyCode: Self.dominantCurrency(in: cluster),
                     renewalDate: renewalDate,
@@ -122,12 +137,14 @@ struct RecurringChargeDetector {
         let currencyCode: String?
     }
 
-    private func charge(from line: String) -> Charge? {
+    private func charge(from statementLine: StatementLine) -> Charge? {
+        let line = statementLine.text
+
         // 1. Drop obvious non-subscription lines up front.
         guard !catalog.isExcluded(line) else { return nil }
 
         let isKnown = catalog.knownDisplayName(in: line) != nil
-        let date = Self.firstDate(in: line)
+        let date = statementLine.date ?? Self.firstDate(in: line)
 
         // 2. Real transaction lines carry a date; statement boilerplate
         //    ("New Balance $1,681.29", "Minimum Payment Due $25.00") almost
@@ -138,16 +155,8 @@ struct RecurringChargeDetector {
         // 3. Pick the charge amount.
         guard let amount = Self.chargeAmount(in: line, min: minAmount, max: maxAmount) else { return nil }
 
-        // 4. Merchant name: prefer the curated catalog name, else derive one.
-        let description = Self.merchantDescription(from: line)
-        guard description.count >= 3 else { return nil }
-        let displayName = catalog.knownDisplayName(in: line) ?? Self.friendlyName(from: description)
-        guard !displayName.isEmpty else { return nil }
-
-        // 5. Reject names with no merchant signal — statement vocabulary
-        //    ("New Balance", "Total Daily Cash") or OCR shrapnel ("Date De
-        //    Sc") — those are summary/disclosure lines, not merchants.
-        guard isKnown || !Self.isJunkMerchantName(displayName) else { return nil }
+        // 4. A line without a merchant is a summary or a disclosure.
+        guard let displayName = merchantName(in: line) else { return nil }
 
         return Charge(
             key: Self.key(for: displayName),
@@ -159,14 +168,42 @@ struct RecurringChargeDetector {
         )
     }
 
+    /// The merchant that a line names: the curated catalog name, else one
+    /// derived from the text. `nil` if there is no merchant signal, only
+    /// statement vocabulary ("New Balance", "Total Daily Cash") or OCR shrapnel
+    /// ("Date De Sc").
+    func merchantName(in line: String) -> String? {
+        if let known = catalog.knownDisplayName(in: line) { return known }
+        let description = Self.merchantDescription(from: line)
+        guard description.count >= 3 else { return nil }
+        let name = Self.friendlyName(from: description)
+        return Self.isJunkMerchantName(name) ? nil : name
+    }
+
+    /// Whether a text is an amount and nothing else, such as "- $15.49".
+    func isAmount(_ text: String) -> Bool {
+        guard Self.hasMoney(text) else { return false }
+        let rest = Self.withoutMoney(text)
+        return merchantName(in: rest) == nil && Self.firstDate(in: rest) == nil
+    }
+
+    /// How much of a charge a text shows. Vision can take "$11.49" for "511.49"
+    /// and "Netflix" for "vettn", so the clearer one of two readings is right.
+    func clarity(of text: String) -> Int {
+        if Self.hasMoney(text) { return Self.currencyCode(in: text) == nil ? 1 : 2 }
+        return catalog.knownDisplayName(in: text) == nil ? 0 : 1
+    }
+
     /// The currency a cluster's charges agree on (its most common detected
     /// code), or `nil` when none carried a symbol — in which case the UI
     /// falls back to the device currency.
     private static func dominantCurrency(in cluster: [Charge]) -> String? {
-        let codes = cluster.compactMap(\.currencyCode)
-        guard !codes.isEmpty else { return nil }
-        return Dictionary(grouping: codes, by: { $0 })
-            .max { $0.value.count < $1.value.count }?.key
+        mostCommon(cluster.compactMap(\.currencyCode))
+    }
+
+    private static func mostCommon(_ values: [String]) -> String? {
+        let counts = Dictionary(values.map { ($0, 1) }, uniquingKeysWith: +)
+        return values.max { counts[$0, default: 0] < counts[$1, default: 0] }
     }
 
     /// Whether one *amount cluster* of a merchant's charges looks like a
@@ -272,13 +309,14 @@ struct RecurringChargeDetector {
 
     // MARK: - Aggregation helpers
 
-    /// Drops exact duplicate charges (same date + amount) so overlapping
-    /// statements don't double-count a month.
+    /// Drops duplicate charges (same day + amount) so overlapping statements
+    /// don't double-count a month. One without a date is a duplicate of any with
+    /// the same line: a screenshot can start below the date of its first rows.
     private func dedupe(_ group: [Charge]) -> [Charge] {
-        var seen = Set<String>()
+        var seen = Set(group.filter { $0.date != nil }.map(\.rawLine))
         return group.filter { c in
-            let k = "\(c.date?.timeIntervalSince1970 ?? -1)|\(c.amount)|\(c.date == nil ? c.rawLine : "")"
-            return seen.insert(k).inserted
+            let day = c.date.map { Calendar.current.startOfDay(for: $0).timeIntervalSince1970 }
+            return seen.insert(day.map { "\($0)|\(c.amount)" } ?? c.rawLine).inserted
         }
     }
 
@@ -337,13 +375,15 @@ struct RecurringChargeDetector {
 
     // MARK: - Text parsing primitives
 
-    /// Money like `$9.99`, `-15.99`, `1,299.00`, `€12.99`, `£10.00`. Two
-    /// decimals required so we never match dates or reference numbers. The
-    /// optional currency symbol is captured so the charge keeps its currency;
-    /// the number format stays US-grouped (`1,234.56`) — decimal-comma
-    /// statements are a separate, deeper parsing problem left for later.
+    /// Money like `$9.99`, `-15.99`, `1,299.00`, `1299.00`, `€12.99`, `£10.00`.
+    /// Two decimals required, with nothing after them, so we never match
+    /// reference numbers or dates (`18.12.2026`). The optional currency symbol
+    /// is captured so the charge keeps its currency; the number format stays
+    /// US (`1,234.56`) — decimal-comma statements are a separate, deeper
+    /// parsing problem left for later. The first group is the plus of a credit,
+    /// but not the one of "iCloud+".
     private static let moneyRegex = try! NSRegularExpression(
-        pattern: #"[-–−]?\s?[$€£]?\s?\d{1,3}(?:,\d{3})*\.\d{2}\b"#
+        pattern: #"((?<!\w)\+\s?)?[-–−]?\s?[$€£]?\s?(?<![\d.,])(?:\d{1,3}(?:,\d{3})+|\d+)\.\d{2}\b(?!\.\d)"#
     )
 
     /// Detects the currency a line's amounts are in, from its symbol. `$` is
@@ -357,11 +397,24 @@ struct RecurringChargeDetector {
         return nil
     }
 
-    /// All money values on a line, in order, as positive `Decimal`s.
+    /// Whether there is money on a line, spent or received.
+    static func hasMoney(_ line: String) -> Bool {
+        moneyRegex.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)) != nil
+    }
+
+    static func withoutMoney(_ line: String) -> String {
+        moneyRegex.stringByReplacingMatches(
+            in: line, range: NSRange(line.startIndex..., in: line), withTemplate: " "
+        )
+    }
+
+    /// All money spent on a line, in order, as positive `Decimal`s. A plus
+    /// marks a refund or a deposit.
     static func moneyValues(in line: String) -> [Decimal] {
         let range = NSRange(line.startIndex..., in: line)
         return moneyRegex.matches(in: line, range: range).compactMap { match in
-            guard let r = Range(match.range, in: line) else { return nil }
+            guard match.range(at: 1).location == NSNotFound,
+                  let r = Range(match.range, in: line) else { return nil }
             let cleaned = line[r].filter { $0.isNumber || $0 == "." }
             return Decimal(string: cleaned)
         }
@@ -391,30 +444,56 @@ struct RecurringChargeDetector {
     )
 
     /// First date anywhere in the line (handles 02/03/26, 2026-02-03, "Feb 3").
+    static func firstDate(in line: String, now: Date = Date(), calendar: Calendar = .current) -> Date? {
+        dateMatch(in: line, now: now, calendar: calendar)?.date
+    }
+
+    /// The first date in a line, and where it is.
     ///
     /// Statement charges are always in the past, but `NSDataDetector` resolves
     /// yearless dates like "03/31" *forward* (e.g. to next year), which would
-    /// wreck cadence inference. Any parsed date in the future is rolled back a
-    /// year.
-    static func firstDate(in line: String, now: Date = Date(), calendar: Calendar = .current) -> Date? {
-        guard let detector = dateDetector,
-              let date = detector.firstMatch(
-                  in: line, range: NSRange(line.startIndex..., in: line)
-              )?.date
-        else { return nil }
+    /// wreck cadence inference. A date after today is rolled back a year, and
+    /// one without a number, such as "Friday", a week.
+    static func dateMatch(
+        in line: String, now: Date = Date(), calendar: Calendar = .current
+    ) -> (date: Date, range: Range<String.Index>)? {
+        let whole = NSRange(line.startIndex..., in: line)
+        for match in dateDetector?.matches(in: line, range: whole) ?? [] {
+            guard let date = match.date, let range = Range(match.range, in: line) else { continue }
 
-        if date > now, let adjusted = calendar.date(byAdding: .year, value: -1, to: date) {
-            return adjusted
+            // A time alone counts as today, like the clock in a screenshot.
+            let isTime = line[range].range(
+                of: #"^\d{1,2}(:\d{2}){0,2}\s*([ap]\.?m\.?)?$"#, options: [.regularExpression, .caseInsensitive]
+            ) != nil
+            // "Friday" alone is a date, but not in the name of a merchant.
+            let hasNumber = line[range].contains(where: \.isNumber)
+            let isAlone = !line[..<range.lowerBound].contains(where: \.isLetter)
+                && !line[range.upperBound...].contains(where: \.isLetter)
+            guard !isTime, hasNumber || isAlone else { continue }
+
+            // From the start of the day, because a date without a time is at
+            // noon, which today may still be to come.
+            guard now < calendar.startOfDay(for: date) else { return (date, range) }
+            let past = calendar.date(byAdding: hasNumber ? .year : .day, value: hasNumber ? -1 : -7, to: date)
+            return (past ?? date, range)
         }
-        return date
+        return nil
     }
+
+    /// "Dec 18", "Friday, December 18, 2026" or "18 Dec 2026".
+    private static let writtenDate: String = {
+        let day = #"\d{1,2}(?:st|nd|rd|th)?"#
+        let month = "(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?"
+            + "|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
+        let weekday = #"(?:(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?,?\s+)?"#
+        return #"\b\#(weekday)(?:\#(month)\.?\s+\#(day)|\#(day)\.?\s+\#(month))\b(?:,?\s+\d{4}\b)?"#
+    }()
 
     /// Strips dates, money, and long digit runs (phone/card/reference numbers)
     /// and collapses whitespace, leaving the merchant text.
     static func merchantDescription(from line: String) -> String {
-        var s = line
-        let full = NSRange(s.startIndex..., in: s)
-        s = moneyRegex.stringByReplacingMatches(in: s, range: full, withTemplate: " ")
+        var s = withoutMoney(line)
+        s = s.replacingOccurrences(of: writtenDate, with: " ", options: [.regularExpression, .caseInsensitive])
         s = s.replacingOccurrences(of: #"\b\d{4}-\d{2}-\d{2}\b"#, with: " ", options: .regularExpression)
         s = s.replacingOccurrences(of: #"\b\d{1,2}[/-]\d{1,2}([/-]\d{2,4})?\b"#, with: " ", options: .regularExpression)
         s = s.replacingOccurrences(of: #"\b\d{3,}\b"#, with: " ", options: .regularExpression)
@@ -430,6 +509,7 @@ struct RecurringChargeDetector {
         "des", "id", "ppd", "ccd", "web", "ach", "tst",
         "card", "checkcard", "debit", "credit", "sp", "sq", "amzn",
         "paypal", "pp", "ref", "trans", "transaction",
+        "usd", "eur", "gbp",
     ]
 
     /// Vocabulary that only ever appears in statement furniture — balances,
@@ -447,6 +527,10 @@ struct RecurringChargeDetector {
         "debit", "debits", "credit",
         "we", "will", "your", "you", "and", "for", "of", "or", "more", "keep",
         "otherwise", "next", "post", "trans", "issued", "by", "column", "on",
+        "description", "details", "pending", "posted", "today", "yesterday",
+        "recent", "latest", "activity", "history", "search", "results", "all",
+        "mon", "tue", "tues", "wed", "thu", "thur", "thurs", "fri", "sat", "sun",
+        "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
         "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct",
         "nov", "dec", "january", "february", "march", "april", "june", "july",
         "august", "september", "october", "november", "december",
@@ -513,5 +597,15 @@ struct RecurringChargeDetector {
     static func key(for displayName: String) -> String {
         let alnum = displayName.lowercased().filter { $0.isLetter || $0.isNumber }
         return String(alnum.prefix(16))
+    }
+
+    /// Whether two grouping keys differ in one letter at most. Vision misreads
+    /// one now and then: "SPOTIFY USA" became "SPOTIFY USAR". Short names are
+    /// too much alike for that.
+    static func isSameMerchant(_ a: String, _ b: String) -> Bool {
+        guard min(a.count, b.count) > 5, abs(a.count - b.count) < 2 else { return a == b }
+        let common = zip(a, b).prefix { $0 == $1 }.count
+        let a = a.dropFirst(common), b = b.dropFirst(common)
+        return [(1, 1), (1, 0), (0, 1)].contains { zip(a.dropFirst($0), b.dropFirst($1)).allSatisfy(==) }
     }
 }

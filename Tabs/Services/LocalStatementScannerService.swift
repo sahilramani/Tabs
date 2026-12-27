@@ -33,9 +33,9 @@ import UIKit
 enum StatementScanError: LocalizedError, Equatable {
     case invalidImage
     case noTextFound
+    case noPDFs
     case couldNotReadPDF
     case emptyDocument
-    case noSubscriptionsDetected
 
     var errorDescription: String? {
         switch self {
@@ -43,19 +43,19 @@ enum StatementScanError: LocalizedError, Equatable {
             return "That image couldn't be read. Try a clearer screenshot."
         case .noTextFound:
             return "No text was found in the image."
+        case .noPDFs:
+            return "There are no PDF statements in there."
         case .couldNotReadPDF:
             return "Could not read PDF. The file may be password-protected or corrupted."
         case .emptyDocument:
             return "The PDF didn't contain any readable text. If it's a scanned (image-only) statement, try a screenshot instead."
-        case .noSubscriptionsDetected:
-            return "No subscriptions detected. You can still add them manually."
         }
     }
 }
 
-/// What one scan produced: the detected drafts plus how many source documents
-/// (screenshots / PDF statements) actually contributed text — the review
-/// screen's caption reports both.
+/// What one scan produced: the detected drafts, if any, plus how many source
+/// documents (screenshots / PDF statements) actually contributed text — the
+/// review screen's caption reports both.
 struct ScanBatch {
     let drafts: [ScannedSubscriptionDraft]
     let statementCount: Int
@@ -63,11 +63,14 @@ struct ScanBatch {
     let sourceNoun: String
 }
 
+/// Told how many of the picked documents have been read.
+typealias ScanProgress = @MainActor @Sendable (_ done: Int, _ total: Int) -> Void
+
 /// Parses on-device statement sources (images, PDFs) into subscription drafts.
 ///
 /// Two layers:
-///   1. Extraction — turn a source into a raw text block (Vision / PDFKit).
-///   2. Detection  — turn raw text into drafts (`RecurringChargeDetector`).
+///   1. Extraction — turn a source into lines of text (Vision / PDFKit).
+///   2. Detection  — turn those into drafts (`RecurringChargeDetector`).
 /// The UI owns approval + persistence.
 final class LocalStatementScannerService {
 
@@ -80,56 +83,81 @@ final class LocalStatementScannerService {
 
     // MARK: - 1a. Image extraction (Vision)
 
-    /// Recognizes text in an image entirely on-device and returns drafts.
+    /// Recognizes the text in screenshots entirely on-device and returns drafts.
+    /// One that can't be read is skipped, so it doesn't fail the batch.
     ///
-    /// - Parameter imageData: Raw image bytes (e.g. from `PhotosPicker`).
-    func scanImage(data imageData: Data) async throws -> ScanBatch {
-        guard let uiImage = UIImage(data: imageData), let cgImage = uiImage.cgImage else {
-            throw StatementScanError.invalidImage
+    /// - Parameter load: Hands over the bytes of one image. Called for one at a
+    ///   time, so that a year of screenshots isn't in memory all at once.
+    func scanImages<Source>(
+        _ sources: [Source],
+        onProgress: ScanProgress? = nil,
+        load: (Source) async throws -> Data?
+    ) async throws -> ScanBatch {
+        var lines: [StatementLine] = []
+        var readCount = 0
+        var failure = StatementScanError.invalidImage
+        for (index, source) in sources.enumerated() {
+            // Stop promptly if the user cancelled the scan from the overlay.
+            try Task.checkCancellation()
+            await onProgress?(index, sources.count)
+            do {
+                guard let image = try await load(source) else { continue }
+                lines += try await charges(in: image)
+                readCount += 1
+            } catch let error as StatementScanError {
+                failure = error
+            } catch {}
         }
-        let text = try await recognizeText(in: cgImage)
-        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            throw StatementScanError.noTextFound
-        }
-        return ScanBatch(drafts: try parseDrafts(from: text), statementCount: 1, sourceNoun: "screenshot")
+        try Task.checkCancellation()
+
+        guard readCount > 0 else { throw failure }
+        return ScanBatch(drafts: detector.drafts(from: lines), statementCount: readCount, sourceNoun: "screenshot")
     }
 
-    /// Wraps `VNRecognizeTextRequest` in async/await. Runs off the main thread.
-    private func recognizeText(in cgImage: CGImage) async throws -> String {
-        try await withCheckedThrowingContinuation { continuation in
-            let request = VNRecognizeTextRequest { request, error in
-                if let error {
-                    continuation.resume(throwing: error)
-                    return
-                }
-                let observations = request.results as? [VNRecognizedTextObservation] ?? []
-                // Take the top candidate for each recognized line and join them.
-                let lines = observations.compactMap { $0.topCandidates(1).first?.string }
-                continuation.resume(returning: lines.joined(separator: "\n"))
-            }
-            // `.accurate` is slower but far better for the small text on statements.
-            request.recognitionLevel = .accurate
-            request.usesLanguageCorrection = true
+    /// The charges in one picture of a transaction list.
+    func charges(in image: Data) async throws -> [StatementLine] {
+        let texts = try await recognizeText(in: image)
+        guard !texts.isEmpty else { throw StatementScanError.noTextFound }
+        return StatementRows(detector: detector).charges(in: texts)
+    }
 
-            // `VNImageRequestHandler` performs recognition locally.
-            let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
-            // Perform on a background queue so we never block the UI.
-            DispatchQueue.global(qos: .userInitiated).async {
-                do {
-                    try handler.perform([request])
-                } catch {
-                    continuation.resume(throwing: error)
+    /// Runs `VNRecognizeTextRequest` in the background, and stops it when the
+    /// task is cancelled.
+    private func recognizeText(in image: Data) async throws -> [PositionedText] {
+        guard let size = UIImage(data: image)?.size, size.width > 0 else { throw StatementScanError.invalidImage }
+        let parts = PictureParts(aspect: size.height / size.width)
+        let requests = parts.frames.map(Self.textRequest)
+        let detector = detector
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                DispatchQueue.global(qos: .userInitiated).async {
+                    continuation.resume(with: Result {
+                        // From the data, which also says which way up a photo is.
+                        try VNImageRequestHandler(data: image).perform(requests)
+                        let texts = requests.map { ($0.results ?? []).compactMap(PositionedText.init) }
+                        return parts.joined(texts, by: detector.clarity)
+                    })
                 }
             }
+        } onCancel: {
+            requests.forEach { $0.cancel() }
         }
+    }
+
+    private static func textRequest(in frame: CGRect) -> VNRecognizeTextRequest {
+        let request = VNRecognizeTextRequest()
+        // `.accurate` is slower but far better for the small text on statements.
+        request.recognitionLevel = .accurate
+        // It corrects towards dictionary words, which merchants aren't:
+        // "NETFLIX.COM" became "NETFLIX. COM".
+        request.usesLanguageCorrection = false
+        // Vision measures from the bottom.
+        request.regionOfInterest = CGRect(x: frame.minX, y: 1 - frame.maxY, width: frame.width, height: frame.height)
+            .intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
+        return request
     }
 
     // MARK: - 1b. PDF extraction (PDFKit)
-
-    /// Loads a single PDF and returns drafts. Convenience wrapper over `scanPDFs`.
-    func scanPDF(at url: URL) async throws -> ScanBatch {
-        try await scanPDFs(at: [url])
-    }
 
     /// Loads PDFs from the picked URLs — which may be individual PDF files
     /// and/or folders of monthly statements — merges their text, and parses the
@@ -139,63 +167,47 @@ final class LocalStatementScannerService {
     /// into a single draft, while extra months raise the chance of catching a
     /// subscription a single statement happened to miss (and confirm recurrence).
     /// A file that can't be opened is skipped so one bad PDF doesn't fail the batch.
-    func scanPDFs(at urls: [URL]) async throws -> ScanBatch {
-        var combined = ""
-        var readCount = 0
-        var sawAnyPDF = false
+    func scanPDFs(at urls: [URL], onProgress: ScanProgress? = nil) async throws -> ScanBatch {
+        // Hold security-scoped access to the picked items for the whole time we
+        // read them (and, for a folder, all the PDFs inside it). Process-wide
+        // access persists across the extraction tasks. Still 100% local.
+        let accessed = urls.filter { $0.startAccessingSecurityScopedResource() }
+        defer { accessed.forEach { $0.stopAccessingSecurityScopedResource() } }
 
-        for picked in urls {
-            // Stop promptly if the user cancelled the scan from the overlay.
-            try Task.checkCancellation()
+        let pdfURLs = urls.flatMap(Self.expandToPDFs)
+        guard !pdfURLs.isEmpty else { throw StatementScanError.noPDFs }
+        await onProgress?(0, pdfURLs.count)
 
-            // Hold security-scoped access to the picked item for the whole time
-            // we read it (and, for a folder, all the PDFs inside it). Process-wide
-            // access persists across the extraction tasks. Still 100% local.
-            let didStartAccess = picked.startAccessingSecurityScopedResource()
-            defer { if didStartAccess { picked.stopAccessingSecurityScopedResource() } }
-
-            let pdfURLs = Self.expandToPDFs(picked)
-            guard !pdfURLs.isEmpty else { continue }
-            sawAnyPDF = true
-
-            // Extract every PDF concurrently — a folder of monthly statements
-            // is the common case and extraction is CPU-bound per file — then
-            // stitch results back in the stable name-sorted order so detection
-            // (and the drafts it produces) stays deterministic. A file that
-            // can't be opened yields nil and is skipped, so one bad PDF
-            // doesn't fail the batch. Each task bails early if cancelled.
-            let texts = await withTaskGroup(of: (Int, String?).self) { group in
-                for (index, pdfURL) in pdfURLs.enumerated() {
-                    group.addTask(priority: .userInitiated) {
-                        guard !Task.isCancelled else { return (index, nil) }
-                        return (index, try? Self.extractText(fromPDFAt: pdfURL))
-                    }
+        // Extract every PDF concurrently — a folder of monthly statements
+        // is the common case and extraction is CPU-bound per file — then
+        // stitch results back in the stable name-sorted order so detection
+        // (and the drafts it produces) stays deterministic. Each task bails
+        // early if cancelled.
+        let texts = await withTaskGroup(of: (Int, String?).self) { group in
+            for (index, pdfURL) in pdfURLs.enumerated() {
+                group.addTask(priority: .userInitiated) {
+                    guard !Task.isCancelled else { return (index, nil) }
+                    return (index, try? Self.extractText(fromPDFAt: pdfURL))
                 }
-                var collected = [String?](repeating: nil, count: pdfURLs.count)
-                for await (index, text) in group {
-                    collected[index] = text
-                }
-                return collected
             }
-
-            for text in texts {
-                guard let text else { continue }
-                combined.append("\n")
-                combined.append(text)
-                readCount += 1
+            var collected = [String?](repeating: nil, count: pdfURLs.count)
+            var done = 0
+            for await (index, text) in group {
+                collected[index] = text
+                done += 1
+                await onProgress?(done, pdfURLs.count)
             }
+            return collected.compactMap { $0 }
         }
-
         try Task.checkCancellation()
 
-        // Selected a folder with no PDFs in it at all.
-        guard sawAnyPDF else { throw StatementScanError.noSubscriptionsDetected }
         // Found PDFs but none could be opened/read.
-        guard readCount > 0 else { throw StatementScanError.couldNotReadPDF }
-        guard !combined.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+        guard !texts.isEmpty else { throw StatementScanError.couldNotReadPDF }
+        let text = texts.joined(separator: "\n")
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw StatementScanError.emptyDocument
         }
-        return ScanBatch(drafts: try parseDrafts(from: combined), statementCount: readCount, sourceNoun: "statement")
+        return ScanBatch(drafts: detector.drafts(from: text), statementCount: texts.count, sourceNoun: "statement")
     }
 
     /// Expands a picked URL into the PDF files it represents:
@@ -237,15 +249,24 @@ final class LocalStatementScannerService {
         }
         return pageStrings.joined(separator: "\n")
     }
+}
 
-    // MARK: - 2. Detection
-
-    /// Turns extracted statement text into subscription drafts via the generic
-    /// `RecurringChargeDetector`. The single entry point the extraction paths
-    /// call, kept `internal` so it's unit-testable.
-    func parseDrafts(from text: String) throws -> [ScannedSubscriptionDraft] {
-        let drafts = detector.drafts(from: text)
-        guard !drafts.isEmpty else { throw StatementScanError.noSubscriptionsDetected }
-        return drafts
+private extension PositionedText {
+    /// Vision measures from the bottom left, and names the corners of a text
+    /// the way it reads. What it takes for upside down comes out as nonsense.
+    init?(_ found: VNRecognizedTextObservation) {
+        let width = found.topRight.x - found.topLeft.x
+        guard width > 0, let text = found.topCandidates(1).first?.string else { return nil }
+        let start = 1 - (found.topLeft.y + found.bottomLeft.y) / 2
+        let end = 1 - (found.topRight.y + found.bottomRight.y) / 2
+        self.init(
+            // How Vision mostly reads the first letter of "iCloud+".
+            text: text.replacingOccurrences(of: "i?¡", with: "i", options: .regularExpression),
+            x: found.boundingBox.midX,
+            y: (start + end) / 2,
+            width: width,
+            height: abs(found.topLeft.y - found.bottomLeft.y),
+            slope: (end - start) / width
+        )
     }
 }

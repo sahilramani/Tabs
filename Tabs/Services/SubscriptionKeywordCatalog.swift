@@ -18,7 +18,8 @@ struct BrandRule: Hashable {
 
     /// Lowercased substrings that, if present in a line, indicate this brand.
     /// Multiple aliases handle how merchants appear on statements
-    /// (e.g. "amazon prime", "amzn prime").
+    /// (e.g. "amazon prime", "amzn prime"), and where text recognition likes to
+    /// see a space ("1 password").
     let aliases: [String]
 
     init(_ displayName: String, aliases: [String]? = nil) {
@@ -41,11 +42,16 @@ struct SubscriptionKeywordCatalog {
     }
 
     /// Returns the first brand whose any alias appears in `line` (case-insensitive),
-    /// or `nil` if the line mentions no known merchant.
+    /// or `nil` if the line mentions no known merchant. An alias has to start a
+    /// word: "PAWS PET CARE" isn't AWS.
     func matchedBrand(in line: String) -> BrandRule? {
         let haystack = line.lowercased()
         return rules.first { rule in
-            rule.aliases.contains { haystack.contains($0) }
+            rule.aliases.contains { alias in
+                haystack.contains(alias) && haystack.ranges(of: alias).contains {
+                    haystack[..<$0.lowerBound].last?.isLetter != true
+                }
+            }
         }
     }
 
@@ -126,7 +132,7 @@ struct SubscriptionKeywordCatalog {
         BrandRule("Hulu"),
         BrandRule("Disney+", aliases: ["disney+", "disney plus", "disneyplus"]),
         BrandRule("HBO Max", aliases: ["hbo max", "hbomax", "max.com"]),
-        BrandRule("YouTube Premium", aliases: ["youtube premium", "youtubepremium", "google youtube"]),
+        BrandRule("YouTube Premium", aliases: ["youtube premium", "youtubepremium", "you tube premium", "google youtube"]),
         BrandRule("Paramount+", aliases: ["paramount+", "paramount plus", "paramountplus"]),
         BrandRule("Peacock"),
         // Marketplace purchases ("AMAZON MKTPLACE PMTS") are dropped by
@@ -144,6 +150,7 @@ struct SubscriptionKeywordCatalog {
 
         // Music & audio
         BrandRule("Spotify"),
+        BrandRule("iCloud+", aliases: ["icloud"]),
         BrandRule("Apple", aliases: ["apple.com/bill", "apple music", "itunes", "apple services"]),
         BrandRule("Audible"),
         BrandRule("Tidal"),
@@ -171,6 +178,7 @@ struct SubscriptionKeywordCatalog {
 
         // News
         BrandRule("New York Times", aliases: ["new york times", "nytimes"]),
+        BrandRule("USA Today", aliases: ["usa today", "usatoday"]),
         BrandRule("Wall Street Journal", aliases: ["wall street journal", "wsj"]),
 
         // Streaming & cable
@@ -225,7 +233,7 @@ struct SubscriptionKeywordCatalog {
         BrandRule("Sentry", aliases: ["sentry.io"]),
 
         // Password & security
-        BrandRule("1Password", aliases: ["1password", "1pass"]),
+        BrandRule("1Password", aliases: ["1password", "1 password", "1pass"]),
         BrandRule("LastPass", aliases: ["lastpass"]),
         BrandRule("Bitwarden", aliases: ["bitwarden"]),
         BrandRule("NordVPN", aliases: ["nordvpn", "nord vpn"]),

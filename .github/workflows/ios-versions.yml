@@ -1,0 +1,93 @@
+name: iOS versions
+
+# The full pass to run before a release: the unit tests, then every screen at
+# several text sizes, on each iOS version from the oldest Tabs supports to the
+# newest. It takes too long for every push, so it runs on demand and when its
+# own files change. Screenshots are attached to the run.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/ios-versions.yml
+      - 'TabsUITests/**'
+
+# A run that has started finishes, because its screenshots are worth having.
+# Only the newest one waits behind it.
+concurrency:
+  group: ios-versions-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    name: iOS ${{ matrix.ios }} (${{ matrix.device }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The oldest supported version, on the smallest screen.
+          - { ios: '17.5', device: iPhone SE (3rd generation), runner: macos-15, xcode: '26.3', download: true }
+          - { ios: '18.6', device: iPhone SE (3rd generation), runner: macos-15, xcode: '26.3' }
+          - { ios: '26.5', device: iPhone 17 Pro, runner: macos-26, xcode: '26.6' }
+          - { ios: '27.2', device: iPhone 18 Pro, runner: xcode-27, xcode: '27.3' }
+          - { ios: '27.2', device: iPhone Duo, runner: xcode-27, xcode: '27.3' }
+          # Newer than the runner image carries.
+          - { ios: '27.3', device: iPhone 18 Pro, runner: xcode-27, xcode: '27.3', download: true }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Select Xcode ${{ matrix.xcode }}
+        run: |
+          sudo xcode-select -s "/Applications/Xcode_${{ matrix.xcode }}.app"
+          xcodebuild -version
+
+      - name: Download the iOS ${{ matrix.ios }} simulator
+        if: matrix.download
+        run: |
+          df -h / | tail -1
+          # Starts the simulator service, which the download needs running.
+          xcrun simctl list runtimes
+          xcodebuild -downloadPlatform iOS -buildVersion ${{ matrix.ios }}
+
+      - name: Create the simulator
+        env:
+          IOS: ${{ matrix.ios }}
+          DEVICE: ${{ matrix.device }}
+        run: |
+          xcrun simctl list runtimes
+          UDID=$(./scripts/create-simulator.py "$DEVICE" "$IOS")
+          xcrun simctl bootstatus "$UDID" -b
+          # For the import of screenshots.
+          xcrun simctl addmedia "$UDID" TabsTests/Screens/{card,days,search}.png
+          echo "DESTINATION=platform=iOS Simulator,id=$UDID" >> "$GITHUB_ENV"
+
+      - name: Unit tests
+        run: |
+          set -o pipefail
+          # Without the flag, one failure adds minutes of simulator diagnostics.
+          xcodebuild test -scheme Tabs -destination "$DESTINATION" \
+            -derivedDataPath build/DerivedData -collect-test-diagnostics never \
+            CODE_SIGNING_ALLOWED=NO
+
+      # Worth having even when a unit test fails.
+      - name: Every screen
+        if: ${{ !cancelled() && env.DESTINATION }}
+        run: |
+          set -o pipefail
+          xcodebuild test -scheme TabsUITests -destination "$DESTINATION" \
+            -derivedDataPath build/DerivedData -resultBundlePath build/screens.xcresult \
+            -collect-test-diagnostics never CODE_SIGNING_ALLOWED=NO
+
+      - name: Export screenshots
+        if: ${{ !cancelled() && env.DESTINATION }}
+        run: ./scripts/export-screens.py build/screens.xcresult build/screens
+
+      - name: Attach screenshots
+        if: ${{ !cancelled() && env.DESTINATION }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: screens-${{ matrix.ios }}-${{ matrix.device }}
+          path: build/screens

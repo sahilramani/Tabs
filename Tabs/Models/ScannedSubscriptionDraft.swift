@@ -47,9 +47,8 @@ struct ScannedSubscriptionDraft: Identifiable, Hashable {
     /// The detected brand / merchant name (e.g. "Netflix").
     var name: String
 
-    /// The representative price shown in the UI: the **average** of all detected
-    /// charges for this brand (so multiple months show a typical monthly figure,
-    /// not a sum). Stored as `Decimal` for monetary accuracy.
+    /// The latest charge, or the average if amounts vary. Stored as `Decimal`
+    /// for monetary accuracy.
     var price: Decimal
 
     /// Defaults to `.monthly` for statement imports per product requirements.
@@ -66,14 +65,21 @@ struct ScannedSubscriptionDraft: Identifiable, Hashable {
     /// common case ("save everything I found") is one tap.
     var isSelected: Bool = true
 
-    /// Every charge we detected for this brand, newest first. Surfaced in the
-    /// long-press popup so the user can verify the average against the source.
+    /// Every charge we detected for this brand, newest first, so the user can
+    /// verify the draft against the source.
     var transactions: [ScannedTransaction] = []
 
-    /// Set by the review screen when a saved subscription with the same
-    /// merchant key already exists — shown as a badge; saving updates the
-    /// existing record in place instead of duplicating it.
-    var isAlreadyTracked: Bool = false
+    /// What is already saved of a subscription that a draft continues.
+    enum SavedState: Hashable {
+        case active
+        case cancelled(Date)
+        /// The user cancelled it, and it was charged again after that.
+        case chargedAfterCancelling
+    }
+
+    /// Set by the review screen, which shows it as a badge. Saving then updates
+    /// the existing record in place instead of duplicating it.
+    private(set) var savedState: SavedState?
 
     /// Set by the detector when this merchant recurs on a regular cadence but
     /// with varying amounts (gas stations, restaurants) — probably not a
@@ -117,13 +123,49 @@ struct ScannedSubscriptionDraft: Identifiable, Hashable {
         renewalDate = RecurringChargeDetector.nextRenewal(after: anchor, cycle: cycle, now: now, calendar: calendar)
     }
 
-    /// Currency-formatted average price for display, in its detected currency.
+    /// Continues a saved subscription. Its name stays, and its earlier charges
+    /// fill in what this scan alone doesn't show.
+    mutating func adopt(_ saved: Subscription, now: Date = Date(), calendar: Calendar = .current) {
+        let earlier = saved.charges.compactMap(\.date)
+        let dates = transactions.compactMap(\.date)
+
+        name = saved.name
+        billingCycle = RecurringChargeDetector.inferredCycle(fromDates: dates, calendar: calendar)
+            ?? RecurringChargeDetector.inferredCycle(fromDates: earlier + dates, calendar: calendar)
+            ?? saved.billingCycle
+
+        // Only a newer charge says something new about the price and the date,
+        // which the user may have corrected.
+        let isNewer = if let last = dates.max(), let lastSaved = earlier.max() { lastSaved < last } else { true }
+        if !isNewer { price = saved.price }
+        if isNewer || billingCycle != saved.billingCycle, let last = (earlier + dates).max() {
+            renewalDate = RecurringChargeDetector.nextRenewal(
+                after: last, cycle: billingCycle, now: now, calendar: calendar
+            )
+        } else {
+            renewalDate = saved.renewalDate
+        }
+
+        cycleUnknown = false
+        amountsVary = false
+        isSelected = true
+        savedState = .active
+        if let cancelledAt = saved.cancelledAt {
+            let isChargedAgain = dates.contains {
+                calendar.startOfDay(for: cancelledAt) < calendar.startOfDay(for: $0)
+            }
+            isSelected = isChargedAgain
+            savedState = isChargedAgain ? .chargedAfterCancelling : .cancelled(cancelledAt)
+        }
+    }
+
+    /// Currency-formatted price for display, in its detected currency.
     var formattedPrice: String { CurrencyFormat.string(from: price, code: currencyCode) }
 
     /// Cost normalized to a monthly figure (for the review-screen running total).
     var monthlyEquivalentPrice: Decimal { price * billingCycle.monthlyCostFactor }
 
-    /// How many charges fed the average. 1 means a single detection.
+    /// How many charges were found. 1 means a single detection.
     var transactionCount: Int { transactions.count }
 
     /// The most recent raw line, kept for the existing "From:" hint.

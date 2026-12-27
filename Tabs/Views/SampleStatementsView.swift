@@ -51,6 +51,10 @@ struct SampleStatementsView: View {
 
     private let urls = SampleStatements.urls
 
+    private var importTitle: String {
+        urls.count == 1 ? "Import this statement" : "Import all \(urls.count) statements"
+    }
+
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
@@ -79,25 +83,30 @@ struct SampleStatementsView: View {
                     onImport()
                     dismiss()
                 } label: {
-                    Text(urls.count == 1 ? "Import this statement"
-                                         : "Import all \(urls.count) statements")
-                        .font(.headline)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 15)
-                        .background(Theme.accent, in: Capsule())
-                        .foregroundStyle(.black)
+                    // The longest wording that fits on one line.
+                    ViewThatFits(in: .horizontal) {
+                        Text(importTitle)
+                        Text(urls.count == 1 ? "Import" : "Import all")
+                    }
+                    .font(.headline)
+                    .padding(.horizontal, 20)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 15)
+                    .background(Theme.accent, in: Capsule())
+                    .foregroundStyle(.black)
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(importTitle)
                 .disabled(urls.isEmpty)
                 .padding(.horizontal, 20)
                 .padding(.bottom, 12)
             }
+            // The list's own color, so the button doesn't sit on a white strip.
+            .background(Color(uiColor: .systemGroupedBackground))
             .navigationTitle("Sample statements")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Done") { dismiss() }
-                }
+                CloseSheetItem { dismiss() }
             }
         }
     }

@@ -28,6 +28,7 @@ struct ImportSheetView: View {
     let onSelect: (ImportAction) -> Void
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         // Scrolls only when wrapped captions outgrow the fixed detent.
@@ -70,14 +71,14 @@ struct ImportSheetView: View {
             option(
                 icon: "camera.viewfinder",
                 title: "Scan a screenshot",
-                subtitle: "OCR your bank app, on-device",
+                subtitle: "One or more from your bank app",
                 action: .scanScreenshot
             )
             divider
             option(
                 icon: "doc.text",
                 title: "Import a PDF statement",
-                subtitle: "Text extracted with PDFKit",
+                subtitle: "One or more from Files",
                 action: .importPDF
             )
             divider
@@ -119,29 +120,34 @@ struct ImportSheetView: View {
     }
 
     private func option(icon: String, title: String, subtitle: String, action: ImportAction) -> some View {
-        Button {
+        // Beside its icon, the largest text would have to split words.
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(spacing: 14))
+        return Button {
             onSelect(action)
             dismiss()
         } label: {
             HStack(spacing: 14) {
-                Image(systemName: icon)
-                    .font(.system(size: 17, weight: .medium))
-                    .foregroundStyle(Theme.accent)
-                    .frame(width: 38, height: 38)
-                    .background(Theme.accent.opacity(0.16), in: Circle())
+                layout {
+                    Image(systemName: icon)
+                        .font(.system(size: 17, weight: .medium))
+                        .foregroundStyle(Theme.accent)
+                        .frame(width: 38, height: 38)
+                        .background(Theme.accent.opacity(0.16), in: Circle())
 
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(Theme.label)
-                    Text(subtitle)
-                        .font(.footnote)
-                        .foregroundStyle(Theme.secondary)
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(title)
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(Theme.label)
+                        Text(subtitle)
+                            .font(.footnote)
+                            .foregroundStyle(Theme.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .multilineTextAlignment(.leading)
                 }
-
-                Spacer(minLength: 8)
+                .frame(maxWidth: .infinity, alignment: .leading)
 
                 Image(systemName: "chevron.right")
                     .font(.system(size: 13, weight: .semibold))
@@ -152,23 +158,26 @@ struct ImportSheetView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .ignoresDrags()
     }
 
     private var divider: some View {
         Rectangle()
             .fill(Theme.separator)
             .frame(height: 1)
-            .padding(.leading, 16 + 38 + 14)   // align with the titles
+            // align with the titles
+            .padding(.leading, dynamicTypeSize.isAccessibilitySize ? 16 : 16 + 38 + 14)
     }
 
     private var footer: some View {
         HStack(spacing: 6) {
             Image(systemName: "lock")
                 .font(.caption)
+                .accessibilityHidden(true)
             Text("Everything is read locally. Nothing leaves this iPhone.")
                 .font(.caption)
         }
-        .foregroundStyle(Theme.tertiary)
+        .foregroundStyle(Theme.secondary)
         .frame(maxWidth: .infinity)
     }
 }

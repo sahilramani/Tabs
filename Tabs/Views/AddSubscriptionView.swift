@@ -17,6 +17,7 @@ import SwiftData
 struct AddSubscriptionView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     @State private var name = ""
     @State private var price: Decimal?
@@ -33,66 +34,60 @@ struct AddSubscriptionView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section("Subscription") {
-                    HStack(spacing: Theme.Space.m) {
-                        BrandAvatar(name: trimmedName.isEmpty ? "?" : trimmedName, size: 44)
-                        TextField("Name (e.g. Netflix)", text: $name)
-                            .font(.tabsHeadline)
-                            .textInputAutocapitalization(.words)
-                    }
-                }
-
-                Section {
-                    HStack {
-                        Text("Price")
-                        Spacer()
-                        TextField(
-                            CurrencyFormat.string(from: 9.99),
-                            value: $price,
-                            format: .currency(code: CurrencyFormat.code)
-                        )
-                        .keyboardType(.decimalPad)
-                        .multilineTextAlignment(.trailing)
+            ScrollViewReader { list in
+                Form {
+                    Section("Subscription") {
+                        NameRow(name: $name)
                     }
 
-                    Picker("Billing cycle", selection: $billingCycle) {
-                        ForEach(BillingCycle.allCases) { cycle in
-                            Text(cycle.displayName).tag(cycle)
+                    Section {
+                        PriceRow(price: $price)
+                        cycleRow
+                        RenewalDatePicker(date: $renewalDate, list: list)
+                    } header: {
+                        Text("Billing")
+                    } footer: {
+                        if billingCycle != .monthly, let price, price > 0 {
+                            Text("≈ \(CurrencyFormat.string(from: price * billingCycle.monthlyCostFactor)) / mo")
                         }
                     }
-                    // Picking a cycle implies a different horizon; reset the
-                    // default date suggestion. (Runs before any manual tweak
-                    // matters much — the date field is right below.)
-                    .onChange(of: billingCycle) { _, newCycle in
-                        renewalDate = newCycle.nextRenewalDate()
-                    }
-
-                    DatePicker(
-                        "Next renewal",
-                        selection: $renewalDate,
-                        in: Calendar.current.startOfDay(for: .now)...,
-                        displayedComponents: .date
-                    )
-                } header: {
-                    Text("Billing")
-                } footer: {
-                    if billingCycle != .monthly, let price, price > 0 {
-                        Text("≈ \(CurrencyFormat.string(from: price * billingCycle.monthlyCostFactor)) / mo")
-                    }
+                }
+                // Picking a cycle implies a different horizon; reset the
+                // default date suggestion. (Runs before any manual tweak
+                // matters much — the date field is right below.)
+                .onChange(of: billingCycle) { _, newCycle in
+                    renewalDate = newCycle.nextRenewalDate()
                 }
             }
             .navigationTitle("Add Subscription")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    SheetButton.cancel { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Add") { save() }
+                    SheetButton.confirm("Add") { save() }
                         .disabled(!canSave)
                 }
             }
+        }
+    }
+
+    /// iOS 17 and 18 cut the chosen cycle off at accessibility text sizes. The
+    /// row from the detail screen puts it below the label instead.
+    @ViewBuilder
+    private var cycleRow: some View {
+        let picker = Picker("Billing cycle", selection: $billingCycle) {
+            ForEach(BillingCycle.allCases) { cycle in
+                Text(cycle.displayName).tag(cycle)
+            }
+        }
+        if dynamicTypeSize.isAccessibilitySize {
+            Menu { picker } label: {
+                ValueRow(label: "Billing cycle", value: billingCycle.displayName, hasChevron: true)
+            }
+        } else {
+            picker
         }
     }
 

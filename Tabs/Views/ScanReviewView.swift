@@ -26,18 +26,23 @@ struct ScanReviewView: View {
     var statementCount: Int = 1
     var sourceNoun: String = "statement"
 
+    /// Called just before the sheet dismisses itself, if it had nothing to show
+    /// and the user wants to add a subscription by hand.
+    var onAddManually: () -> Void = {}
+
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
 
     /// Cards whose statement-evidence box is expanded.
     @State private var expandedDraftIDs: Set<UUID> = []
 
-    /// Live (non-trashed) subscriptions, used to flag duplicate drafts on
-    /// appear and to update-in-place on save. Trashed records are excluded — a
-    /// deleted subscription isn't "tracked", so re-importing it inserts fresh
-    /// rather than silently overwriting a record that's hidden in the trash.
+    /// Live (non-trashed) subscriptions, to find the ones that drafts continue.
     @Query(filter: #Predicate<Subscription> { $0.deletedAt == nil })
     private var existingSubscriptions: [Subscription]
+
+    /// The saved subscription that a draft continues, by the draft's id. Found
+    /// once, so that renaming a draft doesn't turn it into a new subscription.
+    @State private var matches: [ScannedSubscriptionDraft.ID: Subscription] = [:]
 
     private var selectedCount: Int { drafts.filter(\.isSelected).count }
 
@@ -54,11 +59,7 @@ struct ScanReviewView: View {
         NavigationStack {
             Group {
                 if drafts.isEmpty {
-                    ContentUnavailableView(
-                        "No subscriptions detected",
-                        systemImage: "magnifyingglass",
-                        description: Text("We couldn't find any known subscriptions in this statement. You can add them manually instead.")
-                    )
+                    nothingFound
                 } else {
                     reviewList
                 }
@@ -67,7 +68,7 @@ struct ScanReviewView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    SheetButton.cancel { dismiss() }
                 }
                 if !drafts.isEmpty {
                     ToolbarItem(placement: .confirmationAction) {
@@ -82,26 +83,34 @@ struct ScanReviewView: View {
             .safeAreaInset(edge: .bottom) {
                 if !drafts.isEmpty { saveBar }
             }
-            .onAppear(perform: markAlreadyTrackedDrafts)
+            .onAppear(perform: matchSavedSubscriptions)
         }
     }
 
-    /// Flags drafts that already match a saved subscription, so saving updates
-    /// the existing record in place instead of duplicating it. A match needs
-    /// both the same merchant key and a similar price, so distinct same-brand
-    /// plans (e.g. several "Apple" subscriptions) aren't all flagged off the
-    /// first one. Flagged drafts stay selected — "will update" is the default.
-    private func markAlreadyTrackedDrafts() {
-        guard !existingSubscriptions.isEmpty else { return }
-        var liveByKey: [String: [Subscription]] = [:]
-        for record in existingSubscriptions {
-            liveByKey[RecurringChargeDetector.key(for: record.name), default: []].append(record)
+    /// Marks the drafts that continue a saved subscription, so saving updates
+    /// it in place instead of duplicating it.
+    private func matchSavedSubscriptions() {
+        guard matches.isEmpty else { return }
+        matches = SubscriptionMatcher().matches(for: drafts, among: existingSubscriptions)
+        for index in drafts.indices {
+            if let saved = matches[drafts[index].id] { drafts[index].adopt(saved) }
         }
-        for index in drafts.indices where !drafts[index].isAlreadyTracked {
-            let key = RecurringChargeDetector.key(for: drafts[index].name)
-            let price = drafts[index].price
-            if let group = liveByKey[key], group.contains(where: { Self.pricesMatch($0.price, price) }) {
-                drafts[index].isAlreadyTracked = true
+    }
+
+    // MARK: - Nothing found
+
+    private var nothingFound: some View {
+        ScrollsWhenTall {
+            ContentUnavailableView {
+                Label("No subscriptions detected", systemImage: "magnifyingglass")
+            } description: {
+                Text("Tabs finds merchants it knows, and any charge that repeats at least three times. Several months at once work best.")
+            } actions: {
+                Button("Add Manually") {
+                    onAddManually()
+                    dismiss()
+                }
+                .buttonStyle(.bordered)
             }
         }
     }
@@ -124,6 +133,7 @@ struct ScanReviewView: View {
                         Text(caption)
                             .font(.footnote)
                             .foregroundStyle(Theme.secondary)
+                            .multilineTextAlignment(.center)
                             .frame(maxWidth: .infinity)
                             .textCase(nil)
                             .padding(.bottom, 4)
@@ -146,25 +156,42 @@ struct ScanReviewView: View {
         }
     }
 
-    /// Pinned primary action: full-width capsule with the live count.
+    private var saveTitle: String {
+        selectedCount > 0
+            ? "Save \(selectedCount) subscription\(selectedCount == 1 ? "" : "s")"
+            : "Save subscriptions"
+    }
+
+    /// Pinned primary action: full-width capsule with the live count, in the
+    /// longest wording that fits on one line. The cards fade out on their way
+    /// under it.
     private var saveBar: some View {
         Button {
             saveSelected()
         } label: {
-            Text(selectedCount > 0
-                 ? "Save \(selectedCount) subscription\(selectedCount == 1 ? "" : "s")"
-                 : "Save subscriptions")
-                .font(.body.weight(.bold))
-                .foregroundStyle(.black)
-                .frame(maxWidth: .infinity)
-                .frame(height: 54)
-                .contentTransition(.numericText())
+            ViewThatFits(in: .horizontal) {
+                Text(saveTitle)
+                Text(selectedCount > 0 ? "Save \(selectedCount)" : "Save")
+            }
+            .font(.body.weight(.bold))
+            .foregroundStyle(.black)
+            .contentTransition(.numericText())
+            .padding(.horizontal, 20)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, minHeight: 54)
         }
         .background(Theme.accent.opacity(selectedCount == 0 ? 0.35 : 1), in: Capsule())
         .disabled(selectedCount == 0)
+        .accessibilityLabel(saveTitle)
         .padding(.horizontal, 20)
-        .padding(.top, 8)
+        .padding(.top, 24)
         .padding(.bottom, 4)
+        .background {
+            let background = Color(uiColor: .systemGroupedBackground)
+            LinearGradient(colors: [background.opacity(0), background], startPoint: .top, endPoint: .center)
+                .ignoresSafeArea(edges: .bottom)
+                .allowsHitTesting(false)
+        }
     }
 
     // MARK: - Persistence
@@ -173,21 +200,12 @@ struct ScanReviewView: View {
         let chosen = drafts.filter(\.isSelected)
         guard !chosen.isEmpty else { return }
 
-        let (updates, inserts) = Self.plan(drafts: chosen, against: existingSubscriptions)
-
-        // Re-importing a newer statement updates the matched live record in
-        // place instead of creating a duplicate.
-        for (existing, draft) in updates {
-            existing.name = draft.name
-            existing.price = draft.price
-            existing.billingCycle = draft.billingCycle
-            existing.renewalDate = draft.renewalDate
-            existing.currencyCode = draft.currencyCode
-            existing.charges = draft.transactions.map(ChargeRecord.init(transaction:))
-        }
-        for draft in inserts {
-            let subscription = Subscription(draft: draft, source: sourceLabel)
-            modelContext.insert(subscription)
+        for draft in chosen {
+            if let saved = matches[draft.id] {
+                saved.update(from: draft)
+            } else {
+                modelContext.insert(Subscription(draft: draft, source: sourceLabel))
+            }
         }
 
         // Schedule/refresh local reminders off the main actor; persistence is done.
@@ -197,67 +215,6 @@ struct ScanReviewView: View {
         }
 
         dismiss()
-    }
-
-    /// Decides, for each chosen draft, whether it updates an existing record or
-    /// becomes a new one.
-    ///
-    /// A draft matches a *live* (non-trashed) record that shares its merchant
-    /// key **and** has a similar price. Price is part of the identity because
-    /// one brand can bill several distinct subscriptions under the same
-    /// descriptor — Apple One, iCloud, and Apple Music all read as "Apple" but
-    /// at very different amounts; keying on name alone would collapse them onto
-    /// one record. Matching by price *band* (not exact value) still absorbs the
-    /// normal drift of a single plan across statements. Each existing record is
-    /// matched at most once, so several same-brand drafts map to their own rows.
-    ///
-    /// Pure, so the rule is unit-testable; the caller performs the inserts/updates.
-    static func plan(
-        drafts chosen: [ScannedSubscriptionDraft],
-        against existing: [Subscription]
-    ) -> (updates: [(Subscription, ScannedSubscriptionDraft)], inserts: [ScannedSubscriptionDraft]) {
-        // Live records grouped by brand key; mutable so a matched record is
-        // consumed and can't absorb a second draft.
-        var liveByKey: [String: [Subscription]] = [:]
-        for record in existing where !record.isTrashed {
-            liveByKey[RecurringChargeDetector.key(for: record.name), default: []].append(record)
-        }
-
-        var updates: [(Subscription, ScannedSubscriptionDraft)] = []
-        var inserts: [ScannedSubscriptionDraft] = []
-        for draft in chosen {
-            let key = RecurringChargeDetector.key(for: draft.name)
-            if let candidates = liveByKey[key],
-               let matchIndex = bestPriceMatchIndex(for: draft.price, in: candidates) {
-                updates.append((candidates[matchIndex], draft))
-                liveByKey[key]?.remove(at: matchIndex)
-            } else {
-                inserts.append(draft)
-            }
-        }
-        return (updates, inserts)
-    }
-
-    /// Whether two prices are close enough to be the same subscription seen
-    /// across two statements. The 15% band absorbs a plan's normal drift while
-    /// keeping a brand's distinct price points (e.g. iCloud $2.99 vs Apple One
-    /// $19.99) firmly apart.
-    static func pricesMatch(_ a: Decimal, _ b: Decimal) -> Bool {
-        let hi = max(a, b)
-        let lo = min(a, b)
-        guard hi > 0 else { return true }
-        return (hi - lo) <= hi * Decimal(0.15)
-    }
-
-    /// The index of the closest-priced candidate within the price band, or nil
-    /// when none is close enough.
-    private static func bestPriceMatchIndex(for price: Decimal, in candidates: [Subscription]) -> Int? {
-        var best: (index: Int, distance: Decimal)?
-        for (index, candidate) in candidates.enumerated() where pricesMatch(candidate.price, price) {
-            let distance = abs(candidate.price - price)
-            if best == nil || distance < best!.distance { best = (index, distance) }
-        }
-        return best?.index
     }
 }
 
@@ -274,7 +231,10 @@ private struct CandidateCard: View {
     let isExpanded: Bool
     let onToggleEvidence: () -> Void
 
-    @FocusState private var isNameFocused: Bool
+    /// Beside each other, a name and its price stop fitting at accessibility
+    /// text sizes, and the name loses. The price moves below it there.
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    private var isStacked: Bool { dynamicTypeSize.isAccessibilitySize }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -286,41 +246,46 @@ private struct CandidateCard: View {
                     .padding(.leading, 38)
             }
         }
+        .keepsAllLines()
         .padding(.vertical, 6)
         .opacity(draft.isSelected ? 1 : 0.55)
     }
 
     private var headerRow: some View {
-        HStack(spacing: 12) {
-            // The ONLY selection control, so tapping the rest of the row never
-            // unexpectedly selects/deselects.
-            Button {
-                withAnimation(.easeInOut(duration: 0.2)) { draft.isSelected.toggle() }
-            } label: {
-                selectionCircle
+        // One layout either way, so the keyboard stays up if the text size
+        // changes while a field is being edited.
+        let layout = isStacked
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+            : AnyLayout(HStackLayout(spacing: 12))
+        return layout {
+            HStack(spacing: 12) {
+                // The ONLY selection control, so tapping the rest of the row
+                // never unexpectedly selects/deselects.
+                Button {
+                    withAnimation(.easeInOut(duration: 0.2)) { draft.isSelected.toggle() }
+                } label: {
+                    selectionCircle
+                }
+                .buttonStyle(.plain)
+                .ignoresDrags()
+                .accessibilityLabel("Include \(draft.name)")
+                .accessibilityValue(draft.isSelected ? "selected" : "not selected")
+
+                NameField(placeholder: "Name", name: $draft.name, editingColor: Theme.accent)
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Include \(draft.name)")
-            .accessibilityValue(draft.isSelected ? "selected" : "not selected")
 
-            TextField("Name", text: $draft.name)
-                .font(.headline)
-                .foregroundStyle(isNameFocused ? Theme.accent : Theme.label)
-                .focused($isNameFocused)
-
-            Spacer(minLength: 8)
-
-            TextField(
-                "Price",
-                value: $draft.price,
-                format: .currency(code: draft.currencyCode ?? CurrencyFormat.code)
+            PriceField(
+                placeholder: "Price",
+                // Without a number in the field, the price stays what it was.
+                price: Binding { draft.price } set: { draft.price = $0 ?? draft.price },
+                currencyCode: draft.currencyCode ?? CurrencyFormat.code
             )
             .font(.body.weight(.bold))
             .monospacedDigit()
             .foregroundStyle(Theme.label)
-            .keyboardType(.decimalPad)
-            .multilineTextAlignment(.trailing)
-            .fixedSize()
+            .multilineTextAlignment(isStacked ? .leading : .trailing)
+            .fixedSize(horizontal: !isStacked, vertical: true)
+            .padding(.leading, isStacked ? 38 : 0)   // aligns under the name
             .accessibilityLabel("Price for \(draft.name)")
         }
     }
@@ -343,8 +308,15 @@ private struct CandidateCard: View {
         // Wraps rather than scrolls: on a narrow screen a scrolling row hid
         // the charges chip past the card edge with nothing to say it was there.
         ChipFlow(spacing: 8) {
-            if draft.isAlreadyTracked {
+            switch draft.savedState {
+            case .active:
                 ReviewChip(text: "Already tracked — will update", style: .warning)
+            case .chargedAfterCancelling:
+                ReviewChip(text: "Charged after you cancelled", style: .warning)
+            case .cancelled(let date):
+                ReviewChip(text: "Cancelled \(date.formatted(.dateTime.month(.abbreviated).day()))", style: .gray)
+            case nil:
+                EmptyView()
             }
             if draft.amountsVary {
                 ReviewChip(text: "Amounts vary — looks one-off", style: .gray)
@@ -378,13 +350,14 @@ private struct CandidateCard: View {
                     )
                 }
                 .buttonStyle(.plain)
+                .ignoresDrags()
                 .accessibilityLabel("View detected charges")
             }
 
             // The renewal date is the least load-bearing chip; when a
             // state badge is taking up the row, drop it rather than
             // pushing the informative chips off the card edge.
-            if !draft.isAlreadyTracked && !draft.amountsVary {
+            if draft.savedState == nil && !draft.amountsVary {
                 ReviewChip(
                     text: "Next \(draft.renewalDate.formatted(.dateTime.month(.abbreviated).day()))",
                     style: .gray
@@ -394,30 +367,51 @@ private struct CandidateCard: View {
     }
 
     /// The statement lines this candidate was detected from — date, cleaned
-    /// merchant text, and the amount, one monospaced row per charge.
+    /// merchant text, and the amount. One monospaced row per charge if every
+    /// merchant fits in full, otherwise two, so the evidence is never cut off.
     private var evidenceBox: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            ForEach(draft.transactions) { transaction in
-                HStack(spacing: 8) {
-                    Text(Self.shortDate(transaction.date))
-                        .foregroundStyle(Theme.secondary)
-                    Text(RecurringChargeDetector.merchantDescription(from: transaction.rawLine))
-                        .foregroundStyle(Theme.secondary)
-                        .lineLimit(1)
-                    Spacer(minLength: 8)
-                    Text(transaction.formattedAmount)
-                        .foregroundStyle(Theme.accent)
-                }
-                .font(.system(size: evidenceSize, design: .monospaced))
-            }
+        ViewThatFits(in: .horizontal) {
+            evidenceRows(isStacked: false)
+            evidenceRows(isStacked: true)
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(Color.black.opacity(0.45))
+                // What is behind the cards, so it contrasts with the text in
+                // light mode too.
+                .fill(Theme.bgBase)
         )
         .transition(.opacity)
+    }
+
+    private func evidenceRows(isStacked: Bool) -> some View {
+        VStack(alignment: .leading, spacing: isStacked ? 12 : 5) {
+            ForEach(draft.transactions) { transaction in
+                let date = Text(Self.shortDate(transaction.date))
+                    .foregroundStyle(Theme.secondary)
+                let merchant = Text(RecurringChargeDetector.merchantDescription(from: transaction.rawLine))
+                    .foregroundStyle(Theme.secondary)
+                let amount = Text(transaction.formattedAmount)
+                    .foregroundStyle(Theme.accent)
+                Group {
+                    if isStacked {
+                        VStack(alignment: .leading, spacing: 2) {
+                            merchant
+                            FittingRow { date } value: { amount }
+                        }
+                    } else {
+                        HStack(spacing: 8) {
+                            date
+                            merchant.lineLimit(1)
+                            Spacer(minLength: 8)
+                            amount
+                        }
+                    }
+                }
+                .font(.system(size: evidenceSize, design: .monospaced))
+            }
+        }
     }
 
     private static func shortDate(_ date: Date?) -> String {

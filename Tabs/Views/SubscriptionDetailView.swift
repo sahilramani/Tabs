@@ -22,22 +22,17 @@ struct SubscriptionDetailView: View {
 
     /// Subscription name in the header; scales with the user's text size.
     @ScaledMetric(relativeTo: .title) private var nameSize: CGFloat = 28
+    @ScaledMetric(relativeTo: .footnote) private var dotSize: CGFloat = 6
     @Bindable var subscription: Subscription
+    /// Returns to the list, after a cancel or delete.
+    let goBack: () -> Void
 
-    @Environment(\.dismiss) private var dismiss
-
-    /// Set when leaving via trash so `onDisappear` doesn't reschedule a reminder
-    /// for a record we just pulled out of tracking.
-    @State private var isDeleted = false
     /// Snapshot of the billing-relevant fields when this screen appeared, so
     /// the reminder is only re-scheduled on the way out if something changed.
     @State private var entrySnapshot: BillingSnapshot?
 
-    // Edit affordances.
-    @State private var isShowingRenameAlert = false
-    @State private var draftName = ""
-    @State private var isShowingPriceAlert = false
-    @State private var draftPrice: Decimal?
+    /// Set while the sheet for the name and the price is open.
+    @State private var editedField: EditSubscriptionView.Field?
     @State private var isShowingDeleteConfirmation = false
 
     /// Reminder lead times offered in the picker, in days before renewal.
@@ -60,57 +55,29 @@ struct SubscriptionDetailView: View {
     }
 
     var body: some View {
-        List {
-            Section {
-                header
-                    .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
-                    .listRowBackground(Color.clear)
-                    .listRowSeparator(.hidden)
-            }
+        ScrollViewReader { list in
+            List {
+                Section {
+                    header
+                        .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                }
 
-            billingCard
-            provenanceCard
-            actionRows
+                billingCard(in: list)
+                provenanceCard
+                actionRows
+            }
+            .listStyle(.insetGrouped)
+            .readableColumn()
         }
-        .listStyle(.insetGrouped)
-        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button("Edit") {
-                    draftName = subscription.name
-                    isShowingRenameAlert = true
-                }
+                Button("Edit") { editedField = .name }
             }
         }
-        .alert("Rename Subscription", isPresented: $isShowingRenameAlert) {
-            TextField("Name", text: $draftName)
-            Button("Save") {
-                let trimmed = draftName.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !trimmed.isEmpty { subscription.name = trimmed }
-            }
-            Button("Cancel", role: .cancel) {}
-        }
-        .alert("Price", isPresented: $isShowingPriceAlert) {
-            TextField(
-                "Price",
-                value: $draftPrice,
-                format: .currency(code: subscription.currencyCode ?? CurrencyFormat.code)
-            )
-            .keyboardType(.decimalPad)
-            Button("Save") {
-                if let draftPrice, draftPrice > 0 { subscription.price = draftPrice }
-            }
-            Button("Cancel", role: .cancel) {}
-        }
-        .confirmationDialog(
-            "Delete Subscription?",
-            isPresented: $isShowingDeleteConfirmation,
-            titleVisibility: .visible
-        ) {
-            Button("Delete Subscription", role: .destructive) { moveToTrash() }
-            Button("Keep", role: .cancel) {}
-        } message: {
-            Text("It moves to the Trash — you can restore it from there.")
+        .sheet(item: $editedField) { field in
+            EditSubscriptionView(subscription: subscription, startingWith: field)
         }
         .onAppear {
             if entrySnapshot == nil { entrySnapshot = currentSnapshot }
@@ -119,7 +86,7 @@ struct SubscriptionDetailView: View {
         // is still active and a billing field actually changed — no churn on a
         // plain look-and-back.
         .onDisappear {
-            guard !isDeleted, subscription.isActive, entrySnapshot != currentSnapshot else { return }
+            guard subscription.isActive, entrySnapshot != currentSnapshot else { return }
             let subscription = subscription
             Task { await NotificationManager.shared.scheduleRenewalReminder(for: subscription) }
         }
@@ -139,10 +106,12 @@ struct SubscriptionDetailView: View {
             Text(rateLine)
                 .font(.subheadline)
                 .foregroundStyle(Theme.secondary)
+                .multilineTextAlignment(.center)
 
             statusChip
         }
         .frame(maxWidth: .infinity)
+        .keepsAllLines()
         .accessibilityElement(children: .combine)
     }
 
@@ -190,27 +159,32 @@ struct SubscriptionDetailView: View {
     }
 
     private func chip(dot: Color, text: String, foreground: Color, background: Color) -> some View {
-        HStack(spacing: 6) {
-            Circle().fill(dot).frame(width: 7, height: 7)
-            Text(text)
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(foreground)
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
-        .background(background, in: Capsule())
+        // The dot is part of the text, so it stays with the first word when
+        // the text wraps, and grows with it.
+        let dotText = Text(Image(systemName: "circle.fill"))
+            .font(.system(size: dotSize))
+            .baselineOffset(dotSize * 0.3)
+            .foregroundStyle(dot)
+        return Text("\(dotText)  \(text)")
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(foreground)
+            .multilineTextAlignment(.center)
+            .accessibilityLabel(text)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            // A capsule while the text is one line; wrapped text needs corners
+            // that don't cut into it.
+            .background(background, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
     // MARK: - Billing card
 
-    private var billingCard: some View {
+    private func billingCard(in list: ScrollViewProxy) -> some View {
         Section {
-            // Price → alert with a currency field.
             Button {
-                draftPrice = subscription.price
-                isShowingPriceAlert = true
+                editedField = .price
             } label: {
-                valueRow("Price", value: subscription.formattedPrice, chevron: true)
+                ValueRow(label: "Price", value: subscription.formattedPrice, hasChevron: true)
             }
 
             // Recompute the renewal date in the setter so picking a new cycle
@@ -225,16 +199,11 @@ struct SubscriptionDetailView: View {
                     }
                 }
             } label: {
-                valueRow("Billing cycle", value: subscription.billingCycle.displayName, chevron: true)
+                ValueRow(label: "Billing cycle", value: subscription.billingCycle.displayName, hasChevron: true)
             }
 
-            DatePicker(
-                "Next renewal",
-                selection: $subscription.renewalDate,
-                in: Calendar.current.startOfDay(for: .now)...,
-                displayedComponents: .date
-            )
-            .tint(Theme.accent)
+            RenewalDatePicker(date: $subscription.renewalDate, list: list)
+                .tint(Theme.accent)
 
             Menu {
                 Picker("Reminder", selection: $subscription.reminderDaysBefore) {
@@ -243,10 +212,11 @@ struct SubscriptionDetailView: View {
                     }
                 }
             } label: {
-                valueRow("Reminder", value: Self.reminderLabel(subscription.reminderDaysBefore), chevron: true)
+                ValueRow(label: "Reminder", value: Self.reminderLabel(subscription.reminderDaysBefore), hasChevron: true)
             }
         } footer: {
-            if subscription.billingCycle != .monthly {
+            // The line below the name has it for a yearly plan.
+            if subscription.billingCycle != .monthly, subscription.billingCycle != .yearly {
                 Text("≈ \(CurrencyFormat.string(from: subscription.monthlyEquivalentPrice, code: subscription.currencyCode)) / mo")
             }
         }
@@ -260,22 +230,6 @@ struct SubscriptionDetailView: View {
         }
     }
 
-    private func valueRow(_ label: String, value: String, chevron: Bool) -> some View {
-        HStack {
-            Text(label)
-                .foregroundStyle(Theme.label)
-            Spacer()
-            Text(value)
-                .foregroundStyle(Theme.secondary)
-            if chevron {
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Theme.tertiary)
-            }
-        }
-        .contentShape(Rectangle())
-    }
-
     // MARK: - Provenance card
 
     /// Where this record came from: when it was first seen and the statement
@@ -283,31 +237,21 @@ struct SubscriptionDetailView: View {
     private var provenanceCard: some View {
         Section {
             if let firstCharge = subscription.charges.compactMap(\.date).min() {
-                valueRow(
-                    "First detected",
-                    value: firstCharge.formatted(.dateTime.month(.abbreviated).year()),
-                    chevron: false
+                ValueRow(
+                    label: "First detected",
+                    value: firstCharge.formatted(.dateTime.month(.abbreviated).year())
                 )
             } else {
-                valueRow(
-                    "Added",
-                    value: subscription.createdAt.formatted(.dateTime.month(.abbreviated).year()),
-                    chevron: false
+                ValueRow(
+                    label: "Added",
+                    value: subscription.createdAt.formatted(.dateTime.month(.abbreviated).year())
                 )
             }
 
             if !subscription.charges.isEmpty {
-                NavigationLink {
-                    ChargesListView(subscription: subscription)
-                } label: {
-                    HStack {
-                        Text("Matched charges")
-                            .foregroundStyle(Theme.label)
-                        Spacer()
-                        Text("\(subscription.charges.count)")
-                            .foregroundStyle(Theme.secondary)
-                            .monospacedDigit()
-                    }
+                NavigationLink(value: Route.charges(of: subscription.id)) {
+                    ValueRow(label: "Matched charges", value: "\(subscription.charges.count)")
+                        .monospacedDigit()
                 }
             }
         }
@@ -322,19 +266,13 @@ struct SubscriptionDetailView: View {
                 Button {
                     markCancelled()
                 } label: {
-                    Text("Cancel Subscription")
-                        .font(.headline)
-                        .foregroundStyle(Theme.warning)
-                        .frame(maxWidth: .infinity)
+                    actionLabel("Cancel Subscription", color: Theme.warning)
                 }
             } else {
                 Button {
                     restore()
                 } label: {
-                    Text("Restore Subscription")
-                        .font(.headline)
-                        .foregroundStyle(Theme.accent)
-                        .frame(maxWidth: .infinity)
+                    actionLabel("Restore Subscription", color: Theme.accent)
                 }
             }
         }
@@ -343,10 +281,19 @@ struct SubscriptionDetailView: View {
             Button {
                 isShowingDeleteConfirmation = true
             } label: {
-                Text("Delete Subscription")
-                    .font(.headline)
-                    .foregroundStyle(Theme.destructive)
-                    .frame(maxWidth: .infinity)
+                actionLabel("Delete Subscription", color: Theme.destructive)
+            }
+            // On the row, because from iOS 26 on the question comes out of
+            // whatever it is attached to.
+            .confirmationDialog(
+                "Delete Subscription?",
+                isPresented: $isShowingDeleteConfirmation,
+                titleVisibility: .visible
+            ) {
+                Button("Delete Subscription", role: .destructive) { moveToTrash() }
+                Button("Keep", role: .cancel) {}
+            } message: {
+                Text("It moves to the Trash — you can restore it from there.")
             }
         } footer: {
             VStack(spacing: 4) {
@@ -358,20 +305,27 @@ struct SubscriptionDetailView: View {
         }
     }
 
-    /// "Detected from your bank statements · Added Jun 10, 2026"-style footer.
+    private func actionLabel(_ title: String, color: Color) -> some View {
+        Text(title)
+            .font(.headline)
+            .foregroundStyle(color)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+    }
+
+    /// "Detected from your bank statements" and "Added Jun 10, 2026".
     private var provenance: String {
         let added = "Added \(subscription.createdAt.formatted(.dateTime.month().day().year()))"
         guard let source = subscription.source else { return added }
-        return "Detected from your \(source) · \(added)"
+        return "Detected from your \(source)\n\(added)"
     }
 
     /// Move to the trash and return to the list. The record is kept and stays
     /// restorable from Trash; we cancel its pending reminder and leave.
     private func moveToTrash() {
-        isDeleted = true
         subscription.moveToTrash()
         NotificationManager.shared.cancelReminder(for: subscription)
-        dismiss()
+        goBack()
     }
 
     /// Soft-cancel and return to the list. The `isActive` guard in
@@ -379,7 +333,7 @@ struct SubscriptionDetailView: View {
     private func markCancelled() {
         subscription.cancelledAt = .now
         NotificationManager.shared.cancelReminder(for: subscription)
-        dismiss()
+        goBack()
     }
 
     /// Restore in place: clear the cancelled flag, roll the renewal up to the
@@ -400,7 +354,7 @@ struct SubscriptionDetailView: View {
 
 /// The statement lines a subscription was detected from — the evidence view
 /// pushed from the "Matched charges" row.
-private struct ChargesListView: View {
+struct ChargesListView: View {
     let subscription: Subscription
 
     var body: some View {
@@ -408,29 +362,29 @@ private struct ChargesListView: View {
             Section {
                 ForEach(subscription.charges) { charge in
                     VStack(alignment: .leading, spacing: 2) {
-                        HStack {
+                        FittingRow {
                             Text(charge.dateText)
                                 .foregroundStyle(Theme.secondary)
-                            Spacer()
+                        } value: {
                             Text(charge.formattedAmount)
                                 .monospacedDigit()
                                 .foregroundStyle(Theme.accent)
                         }
                         .font(.subheadline)
 
-                        // Raw statement line — evidence for this charge.
+                        // Raw statement line, in full: it is the evidence for
+                        // this charge, and this screen exists to show it.
                         Text(charge.rawLine)
                             .font(.caption2.monospaced())
-                            .foregroundStyle(Theme.tertiary)
-                            .lineLimit(1)
+                            .foregroundStyle(Theme.secondary)
                     }
                 }
             } footer: {
                 Text("The statement lines this subscription was detected from.")
             }
         }
-        .navigationTitle("Matched Charges")
-        .navigationBarTitleDisplayMode(.inline)
+        .listStyle(.insetGrouped)
+        .readableColumn(title: "Matched Charges")
     }
 }
 
@@ -447,7 +401,8 @@ private struct ChargesListView: View {
                     ChargeRecord(amount: 15.49, date: .now.addingTimeInterval(-86_400 * 18), rawLine: "NETFLIX.COM  -15.49"),
                     ChargeRecord(amount: 15.49, date: .now.addingTimeInterval(-86_400 * 48), rawLine: "NETFLIX.COM  -15.49"),
                 ]
-            )
+            ),
+            goBack: {}
         )
     }
     .modelContainer(for: Subscription.self, inMemory: true)
