@@ -841,9 +841,13 @@ struct ContentView: View {
             isShowingImportSheet = true
         }
         if arguments.contains("--seed-detail") {
-            // `subscriptions` is queried sorted by renewal date, so this is the
-            // top row of the Active section.
-            path = activeSubscriptions.prefix(1).map { .subscription($0.id) }
+            // The top row of the Active section. Fetched, because `subscriptions`
+            // doesn't have what `--seed-demo` added a moment ago yet.
+            let active = ((try? modelContext.fetch(FetchDescriptor<Subscription>())) ?? []).filter(\.isActive)
+            active.forEach { $0.rollRenewalForward() }
+            if let soonest = active.min(by: { $0.renewalDate < $1.renewalDate }) {
+                path = [.subscription(soonest.id)]
+            }
         }
     }
 
