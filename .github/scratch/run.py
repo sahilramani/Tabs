@@ -121,15 +121,7 @@ if TESTS:
         sys.exit(1)
     for spec in TESTS:
         name, times = spec.split(":")
-        if not run(name, times) and name == "testPullingASheetPicksNothing":
-            # Would the date row do better as a button of its own?
-            row = "Tabs/Views/RenewalDatePicker.swift"
-            replace(row, "        .accessibilityHint(", "        .buttonStyle(.plain)\n        .ignoresDrags()\n        .accessibilityHint(")
-            if build():
-                run(name, "1", "-plain")
-                run("testManualEntry", "1", "-plain")
-            subprocess.run(["git", "checkout", "-q", "--", row], check=True)
-            build()
+        run(name, times)
 if PLAIN:
     replace("Tabs/Views/SheetButtons.swift", "simultaneousGesture(TapGesture())", "self")
     if build():
