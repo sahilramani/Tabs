@@ -26,7 +26,12 @@ struct ContentView: View {
     private var subscriptions: [Subscription]
 
     private static let maxListWidth: CGFloat = 600
-    @State private var listWidth: CGFloat = 0
+    @State private var screenWidth: CGFloat = 0
+    /// On a wide screen (an unfolded iPhone Duo) the rows keep to a readable
+    /// column, so a name and its price stay together.
+    private var isColumn: Bool { screenWidth > Self.maxListWidth + 40 }
+
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     /// The on-device scanner. Stateless, so a single shared instance is fine.
     private let scanner = LocalStatementScannerService()
@@ -122,10 +127,8 @@ struct ContentView: View {
                 subscriptionList
                 if isScanning { scanningOverlay }
             }
-            .overlay(alignment: .bottomTrailing) {
-                addButton
-                    .padding(.trailing, 20)
-                    .padding(.bottom, 30)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                addBar
                     .opacity(isScanning ? 0 : 1)
             }
             // Folders and PDFs can also be dragged in from Finder (Catalyst)
@@ -144,6 +147,8 @@ struct ContentView: View {
                 return true
             }
             .navigationTitle("Tabs")
+            // The large title sits at the screen's edge, away from the column.
+            .navigationBarTitleDisplayMode(isColumn ? .inline : .large)
             .toolbar {
                 if !trashedSubscriptions.isEmpty {
                     ToolbarItem(placement: .topBarLeading) {
@@ -152,7 +157,7 @@ struct ContentView: View {
                         } label: {
                             Image(systemName: "trash")
                         }
-                        .accessibilityLabel("Trash, \(trashedSubscriptions.count) items")
+                        .accessibilityLabel("Trash, \(trashedSubscriptions.count) item\(trashedSubscriptions.count == 1 ? "" : "s")")
                     }
                 }
                 if #available(iOS 26.0, *) {
@@ -292,6 +297,28 @@ struct ContentView: View {
 
     // MARK: - Floating add button
 
+    /// Holds the add button clear of the list's last row, and fades rows out
+    /// on their way under it so it never covers half a price.
+    private var addBar: some View {
+        addButton
+            .padding(.trailing, 20)
+            .padding(.top, 24)
+            .padding(.bottom, 30)
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            .background {
+                if !subscriptions.isEmpty {
+                    let background = Color(uiColor: .systemGroupedBackground)
+                    LinearGradient(
+                        colors: [background.opacity(0), background],
+                        startPoint: .top, endPoint: .center
+                    )
+                    .ignoresSafeArea()
+                    // Rows beside the button stay tappable.
+                    .allowsHitTesting(false)
+                }
+            }
+    }
+
     /// The 60 pt circular entry point to the import sheet — Liquid Glass on
     /// iOS 26, a plain accent circle earlier.
     private var addButton: some View {
@@ -312,21 +339,23 @@ struct ContentView: View {
     @ViewBuilder
     private var subscriptionList: some View {
         if subscriptions.isEmpty {
-            ContentUnavailableView {
-                Label("No subscriptions yet", systemImage: "creditcard.trianglebadge.exclamationmark")
-            } description: {
-                Text("Scan a screenshot or import a PDF bank statement to find subscriptions — all processed privately on your device.")
-            } actions: {
-                Button {
-                    isShowingImportSheet = true
-                } label: {
-                    Label("Add Subscriptions", systemImage: "plus")
-                }
-                .buttonStyle(.borderedProminent)
+            ScrollsWhenTall {
+                ContentUnavailableView {
+                    Label("No subscriptions yet", systemImage: "creditcard.trianglebadge.exclamationmark")
+                } description: {
+                    Text("Scan a screenshot or import a PDF bank statement to find subscriptions — all processed privately on your device.")
+                } actions: {
+                    Button {
+                        isShowingImportSheet = true
+                    } label: {
+                        Label("Add Subscriptions", systemImage: "plus")
+                    }
+                    .buttonStyle(.borderedProminent)
 
-                Label("Your data never leaves this phone", systemImage: "lock.shield")
-                    .font(.footnote)
-                    .foregroundStyle(Theme.accent)
+                    Label("Your data never leaves this phone", systemImage: "lock.shield")
+                        .font(.footnote)
+                        .foregroundStyle(Theme.accent)
+                }
             }
         } else {
             List {
@@ -397,16 +426,16 @@ struct ContentView: View {
                 }
             }
             .listStyle(.insetGrouped)
-            // Keep the last row clear of the floating add button.
-            .contentMargins(.bottom, 96, for: .scrollContent)
-            // On a wide screen (an unfolded iPhone Duo) hold the rows to a
-            // readable column so a name and its price stay together.
             .contentMargins(
                 .horizontal,
-                listWidth > Self.maxListWidth + 40 ? (listWidth - Self.maxListWidth) / 2 : nil,
+                isColumn ? (screenWidth - Self.maxListWidth) / 2 : nil,
                 for: .scrollContent
             )
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { listWidth = $0 }
+            // Content margins count from the screen's edge, so the width has
+            // to include the toolbar column an unfolded iPhone Duo reserves.
+            .onGeometryChange(for: CGFloat.self) {
+                $0.size.width + $0.safeAreaInsets.leading + $0.safeAreaInsets.trailing
+            } action: { screenWidth = $0 }
         }
     }
 
@@ -452,7 +481,11 @@ struct ContentView: View {
     /// Shown when notification permission is denied: renewal reminders won't
     /// fire, with a one-tap path to the system settings to turn them back on.
     private var reminderBanner: some View {
-        HStack(spacing: Theme.Space.m) {
+        let isStacked = dynamicTypeSize.isAccessibilitySize
+        let layout = isStacked
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Space.m))
+            : AnyLayout(HStackLayout(spacing: Theme.Space.m))
+        return layout {
             Image(systemName: "bell.slash.fill")
                 .foregroundStyle(Theme.warning)
             VStack(alignment: .leading, spacing: 2) {
@@ -463,7 +496,7 @@ struct ContentView: View {
                     .font(.caption)
                     .foregroundStyle(Theme.secondary)
             }
-            Spacer(minLength: Theme.Space.s)
+            if !isStacked { Spacer(minLength: Theme.Space.s) }
             if let settingsURL = URL(string: UIApplication.openSettingsURLString) {
                 Button("Settings") { openURL(settingsURL) }
                     .font(.caption.weight(.semibold))
@@ -486,6 +519,12 @@ struct ContentView: View {
 
     /// Refreshes the reminder-disabled banner from the live permission state.
     private func refreshReminderPermission() async {
+        #if DEBUG
+        if CommandLine.arguments.contains("--seed-reminders-off") {
+            remindersDisabled = true
+            return
+        }
+        #endif
         let enabled = await NotificationManager.shared.remindersEnabled()
         // Only nag when there's actually something to remind about.
         remindersDisabled = !enabled && !activeSubscriptions.isEmpty
@@ -573,35 +612,44 @@ struct ContentView: View {
     // MARK: - Loading state
 
     private var scanningOverlay: some View {
-        ZStack {
+        let isLarge = dynamicTypeSize.isAccessibilitySize
+        return ZStack {
             Color.black.opacity(0.28).ignoresSafeArea()
             VStack(spacing: Theme.Space.l) {
-                ProgressView()
-                    .controlSize(.large)
-                    .tint(Theme.accent)
+                VStack(spacing: Theme.Space.l) {
+                    ProgressView()
+                        .controlSize(.large)
+                        .tint(Theme.accent)
 
-                Text(scanStatusText.isEmpty ? "Reading your statement privately…" : scanStatusText)
-                    .font(.tabsSubhead)
-                    .foregroundStyle(Theme.label)
-                    .multilineTextAlignment(.center)
+                    Text(scanStatusText.isEmpty ? "Reading your statement privately…" : scanStatusText)
+                        .font(.tabsSubhead)
+                        .foregroundStyle(Theme.label)
+                        .multilineTextAlignment(.center)
 
-                // Thin indeterminate accent track.
-                ProgressView()
-                    .progressViewStyle(.linear)
-                    .tint(Theme.accent)
-                    .frame(height: 4)
+                    // Thin indeterminate accent track.
+                    ProgressView()
+                        .progressViewStyle(.linear)
+                        .tint(Theme.accent)
+                        .frame(height: 4)
 
-                // Rotating, reassuring step caption.
-                Text(scanStep)
-                    .font(.caption2)
-                    .foregroundStyle(Theme.secondary)
-                    .multilineTextAlignment(.center)
-                    .transition(.opacity)
-                    .id(scanStep)
+                    // Rotating, reassuring step caption. The largest text
+                    // needs its room for the Cancel button.
+                    if !isLarge {
+                        Text(scanStep)
+                            .font(.caption2)
+                            .foregroundStyle(Theme.secondary)
+                            .multilineTextAlignment(.center)
+                            .transition(.opacity)
+                            .id(scanStep)
+                    }
 
-                Label("Nothing is uploaded", systemImage: "lock.fill")
-                    .font(.caption2)
-                    .foregroundStyle(Theme.accent)
+                    Label("Nothing is uploaded", systemImage: "lock.fill")
+                        .font(.caption2)
+                        .foregroundStyle(Theme.accent)
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Scanning statement on device")
+                .accessibilityAddTraits(.updatesFrequently)
 
                 Button("Cancel") { scanTask?.cancel() }
                     .font(.subheadline.weight(.medium))
@@ -611,15 +659,13 @@ struct ContentView: View {
                     .padding(.top, Theme.Space.xs)
             }
             .padding(Theme.Space.xxl)
-            .frame(maxWidth: 256)
+            .frame(maxWidth: isLarge ? .infinity : 256)
             .tabsGlass(26)
             // Soft enough to read as elevation in light mode, not a blot.
             .shadow(color: .black.opacity(0.3), radius: 24, y: 6)
+            .padding(.horizontal, Theme.Space.xl)
         }
         .transition(.opacity)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("Scanning statement on device")
-        .accessibilityAddTraits(.updatesFrequently)
         // Cycle the step caption while scanning.
         .task(id: isScanning) {
             guard isScanning else { return }
@@ -733,8 +779,15 @@ struct ContentView: View {
     /// - `--seed-import` presents the import sheet.
     /// - `--seed-detail` pushes the soonest-renewing active subscription,
     ///   so it needs `--seed-demo` (or a real store) to have anything to show.
+    /// - `--seed-scanning` shows the scan in progress, without one running.
+    ///
+    /// `--seed-reminders-off` shows the banner for denied notifications.
     private func seedLaunchScreen() {
         let arguments = CommandLine.arguments
+        if arguments.contains("--seed-scanning") {
+            scanStatusText = "Reading your bank statements privately…"
+            isScanning = true
+        }
         if arguments.contains("--seed-review"), reviewItem == nil {
             reviewItem = DraftsBox(
                 drafts: Self.demoReviewDrafts, source: "bank statements",

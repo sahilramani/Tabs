@@ -54,11 +54,13 @@ struct ScanReviewView: View {
         NavigationStack {
             Group {
                 if drafts.isEmpty {
-                    ContentUnavailableView(
-                        "No subscriptions detected",
-                        systemImage: "magnifyingglass",
-                        description: Text("We couldn't find any known subscriptions in this statement. You can add them manually instead.")
-                    )
+                    ScrollsWhenTall {
+                        ContentUnavailableView(
+                            "No subscriptions detected",
+                            systemImage: "magnifyingglass",
+                            description: Text("We couldn't find any known subscriptions in this statement. You can add them manually instead.")
+                        )
+                    }
                 } else {
                     reviewList
                 }
@@ -124,6 +126,7 @@ struct ScanReviewView: View {
                         Text(caption)
                             .font(.footnote)
                             .foregroundStyle(Theme.secondary)
+                            .multilineTextAlignment(.center)
                             .frame(maxWidth: .infinity)
                             .textCase(nil)
                             .padding(.bottom, 4)
@@ -146,22 +149,32 @@ struct ScanReviewView: View {
         }
     }
 
-    /// Pinned primary action: full-width capsule with the live count.
+    private var saveTitle: String {
+        selectedCount > 0
+            ? "Save \(selectedCount) subscription\(selectedCount == 1 ? "" : "s")"
+            : "Save subscriptions"
+    }
+
+    /// Pinned primary action: full-width capsule with the live count, in the
+    /// longest wording that fits on one line.
     private var saveBar: some View {
         Button {
             saveSelected()
         } label: {
-            Text(selectedCount > 0
-                 ? "Save \(selectedCount) subscription\(selectedCount == 1 ? "" : "s")"
-                 : "Save subscriptions")
-                .font(.body.weight(.bold))
-                .foregroundStyle(.black)
-                .frame(maxWidth: .infinity)
-                .frame(height: 54)
-                .contentTransition(.numericText())
+            ViewThatFits(in: .horizontal) {
+                Text(saveTitle)
+                Text(selectedCount > 0 ? "Save \(selectedCount)" : "Save")
+            }
+            .font(.body.weight(.bold))
+            .foregroundStyle(.black)
+            .contentTransition(.numericText())
+            .padding(.horizontal, 20)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, minHeight: 54)
         }
         .background(Theme.accent.opacity(selectedCount == 0 ? 0.35 : 1), in: Capsule())
         .disabled(selectedCount == 0)
+        .accessibilityLabel(saveTitle)
         .padding(.horizontal, 20)
         .padding(.top, 8)
         .padding(.bottom, 4)
@@ -274,7 +287,10 @@ private struct CandidateCard: View {
     let isExpanded: Bool
     let onToggleEvidence: () -> Void
 
-    @FocusState private var isNameFocused: Bool
+    /// Beside each other, a name and its price stop fitting at accessibility
+    /// text sizes, and the name loses. The price moves below it there.
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    private var isStacked: Bool { dynamicTypeSize.isAccessibilitySize }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -291,24 +307,26 @@ private struct CandidateCard: View {
     }
 
     private var headerRow: some View {
-        HStack(spacing: 12) {
-            // The ONLY selection control, so tapping the rest of the row never
-            // unexpectedly selects/deselects.
-            Button {
-                withAnimation(.easeInOut(duration: 0.2)) { draft.isSelected.toggle() }
-            } label: {
-                selectionCircle
+        // One layout either way, so the keyboard stays up if the text size
+        // changes while a field is being edited.
+        let layout = isStacked
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+            : AnyLayout(HStackLayout(spacing: 12))
+        return layout {
+            HStack(spacing: 12) {
+                // The ONLY selection control, so tapping the rest of the row
+                // never unexpectedly selects/deselects.
+                Button {
+                    withAnimation(.easeInOut(duration: 0.2)) { draft.isSelected.toggle() }
+                } label: {
+                    selectionCircle
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Include \(draft.name)")
+                .accessibilityValue(draft.isSelected ? "selected" : "not selected")
+
+                NameField(placeholder: "Name", name: $draft.name, editingColor: Theme.accent)
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Include \(draft.name)")
-            .accessibilityValue(draft.isSelected ? "selected" : "not selected")
-
-            TextField("Name", text: $draft.name)
-                .font(.headline)
-                .foregroundStyle(isNameFocused ? Theme.accent : Theme.label)
-                .focused($isNameFocused)
-
-            Spacer(minLength: 8)
 
             TextField(
                 "Price",
@@ -319,8 +337,9 @@ private struct CandidateCard: View {
             .monospacedDigit()
             .foregroundStyle(Theme.label)
             .keyboardType(.decimalPad)
-            .multilineTextAlignment(.trailing)
-            .fixedSize()
+            .multilineTextAlignment(isStacked ? .leading : .trailing)
+            .fixedSize(horizontal: !isStacked, vertical: true)
+            .padding(.leading, isStacked ? 38 : 0)   // aligns under the name
             .accessibilityLabel("Price for \(draft.name)")
         }
     }
@@ -394,19 +413,31 @@ private struct CandidateCard: View {
     }
 
     /// The statement lines this candidate was detected from — date, cleaned
-    /// merchant text, and the amount, one monospaced row per charge.
+    /// merchant text, and the amount. One monospaced row per charge, or the
+    /// merchant in full with the date and amount below it once stacked.
     private var evidenceBox: some View {
-        VStack(alignment: .leading, spacing: 5) {
+        VStack(alignment: .leading, spacing: isStacked ? 16 : 5) {
             ForEach(draft.transactions) { transaction in
-                HStack(spacing: 8) {
-                    Text(Self.shortDate(transaction.date))
-                        .foregroundStyle(Theme.secondary)
-                    Text(RecurringChargeDetector.merchantDescription(from: transaction.rawLine))
-                        .foregroundStyle(Theme.secondary)
-                        .lineLimit(1)
-                    Spacer(minLength: 8)
-                    Text(transaction.formattedAmount)
-                        .foregroundStyle(Theme.accent)
+                let date = Text(Self.shortDate(transaction.date))
+                    .foregroundStyle(Theme.secondary)
+                let merchant = Text(RecurringChargeDetector.merchantDescription(from: transaction.rawLine))
+                    .foregroundStyle(Theme.secondary)
+                let amount = Text(transaction.formattedAmount)
+                    .foregroundStyle(Theme.accent)
+                Group {
+                    if isStacked {
+                        VStack(alignment: .leading, spacing: 2) {
+                            merchant
+                            FittingRow { date } value: { amount }
+                        }
+                    } else {
+                        HStack(spacing: 8) {
+                            date
+                            merchant.lineLimit(1)
+                            Spacer(minLength: 8)
+                            amount
+                        }
+                    }
                 }
                 .font(.system(size: evidenceSize, design: .monospaced))
             }

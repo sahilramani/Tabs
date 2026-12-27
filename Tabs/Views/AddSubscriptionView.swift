@@ -46,8 +46,7 @@ struct AddSubscriptionView: View {
                 Section("Subscription") {
                     HStack(spacing: Theme.Space.m) {
                         BrandAvatar(name: trimmedName.isEmpty ? "?" : trimmedName, size: 44)
-                        TextField("Name (e.g. Netflix)", text: $name)
-                            .font(.tabsHeadline)
+                        NameField(placeholder: "Name (e.g. Netflix)", name: $name)
                             .textInputAutocapitalization(.words)
                     }
                 }
