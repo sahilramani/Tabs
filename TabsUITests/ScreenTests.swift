@@ -144,7 +144,7 @@ final class ScreenTests: XCTestCase {
         launch(size, "--seed-demo", "--seed-scanning")
         capture("scanning", pages: 1)
         XCTAssertTrue(
-            app.windows.firstMatch.frame.contains(app.buttons["Cancel"].firstMatch.frame),
+            screen.frame.contains(app.buttons["Cancel"].firstMatch.frame),
             "The button that cancels a scan is off the screen at \(walk)"
         )
     }
@@ -156,8 +156,8 @@ final class ScreenTests: XCTestCase {
         for size in sizes {
             walk = size
             launch(category: "UICTContentSizeCategory\(size)")
-            app.swipeUp()
-            app.swipeDown()
+            screen.swipeUp()
+            screen.swipeDown()
             XCTAssertTrue(app.buttons["Settings and about"].isHittable, "The empty home screen is stuck at \(size)")
         }
     }
@@ -412,7 +412,7 @@ final class ScreenTests: XCTestCase {
     private func pickRenewal() {
         let calendar = openCalendar()
         XCTAssertTrue(
-            app.windows.firstMatch.frame.contains(calendar.frame) && !app.keyboards.firstMatch.exists,
+            screen.frame.contains(calendar.frame) && !app.keyboards.firstMatch.exists,
             "The calendar at \(calendar.frame) isn't all in view"
         )
 
@@ -515,12 +515,19 @@ final class ScreenTests: XCTestCase {
     /// so once the element turns up it is dragged into view.
     private func scroll(to element: XCUIElement, isAbove: Bool) -> XCUIElement {
         _ = element.waitForExistence(timeout: 5)
+        // Rows behind the bar count as hittable too, but a tap there goes to
+        // the bar, or to the status bar, which scrolls to the top.
+        let bar = screen.frame.minY + screen.frame.height * 0.16
+        var lastY: CGFloat?
         for step in 1...60 {
             if element.exists {
-                if element.isHittable { return element }
+                let y = element.frame.midY
+                // Unless it doesn't go any lower.
+                if element.isHittable, y > bar || y == lastY { return element }
+                lastY = y
                 drag(towardMiddle: element)
             } else if step <= 12 {
-                isAbove ? app.swipeDown() : app.swipeUp()
+                isAbove ? screen.swipeDown() : screen.swipeUp()
             } else {
                 drag(by: isAbove ? 0.3 : -0.3)
             }
@@ -530,17 +537,14 @@ final class ScreenTests: XCTestCase {
     }
 
     private func drag(towardMiddle element: XCUIElement) {
-        let screen = app.windows.firstMatch.frame
-        drag(by: (element.frame.midY - screen.midY) / screen.height)
+        let frame = screen.frame
+        drag(by: (element.frame.midY - frame.midY) / frame.height)
     }
 
     /// Moves the content up by a part of the screen's height, a third at most,
     /// and holds still at the end so that nothing coasts on.
     private func drag(by part: CGFloat) {
         guard abs(part) > 0.05 else { return }
-        // Not the app itself, which reports the size of iPhone Duo's cover
-        // display even when unfolded.
-        let screen = app.windows.firstMatch
         let start = screen.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
         let end = screen.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6 - min(max(part, -0.3), 0.3)))
         start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .default, thenHoldForDuration: 0.5)
@@ -559,12 +563,16 @@ final class ScreenTests: XCTestCase {
         Thread.sleep(forTimeInterval: 2)
     }
 
+    /// Not the app itself, which reports the size of iPhone Duo's cover display
+    /// even when unfolded.
+    private var screen: XCUIElement { app.windows.firstMatch }
+
     /// Attaches the screen page by page, stopping once a swipe moves nothing.
     /// Text and controls must stay inside the screen's width.
     private func capture(_ screen: String, pages: Int? = nil) {
         var previous: [String] = []
         for page in 1...(pages ?? maxPages) {
-            if page > 1 { app.swipeUp() }
+            if page > 1 { self.screen.swipeUp() }
             // Let the push, sheet or scroll animation finish.
             Thread.sleep(forTimeInterval: 1)
             let shot = display.screenshot()
