@@ -22,6 +22,11 @@ heuristics may still change between releases.
   that has not shipped, and no longer advertises iPad support.
 
 ### Fixed
+- Tabs no longer crashes on launch on early iOS 27.2 runtimes when a renewal
+  is overdue. Rolling the date forward used `Date`'s `>=`, which those
+  runtimes are missing.
+- A subscription that renews on the 31st stays on the 31st. Rolling it through
+  February used to move it to the 28th for good.
 - Renewal reminders keep coming when Tabs isn't opened. Each subscription had
   one reminder, and the next was only scheduled when the app came to the
   foreground, so a forgotten subscription went quiet after one cycle. Tabs now

@@ -33,7 +33,10 @@ final class NotificationManager {
         calendar: Calendar = .current
     ) -> Date {
         let target = calendar.date(byAdding: .day, value: -daysBefore, to: renewalDate) ?? renewalDate
-        return max(target, now.addingTimeInterval(5))
+        // `<` rather than `max`, whose generic body uses `>=`: keeps this off
+        // Date's back-deployed operators (see `rollRenewalForward`).
+        let earliest = now.addingTimeInterval(5)
+        return target < earliest ? earliest : target
     }
 
     /// How many upcoming renewals each subscription gets a reminder for.

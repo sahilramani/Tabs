@@ -180,7 +180,10 @@ extension Subscription {
         var next = anchor
         for cycles in 1...1000 {
             next = cycle.renewal(cycles, after: anchor, calendar: calendar)
-            if calendar.startOfDay(for: next) >= today { break }
+            // `!(a < b)`, not `a >= b`: Date's `>=` and `<=` are back-deployed
+            // from iOS 27.2, and early 27.2 runtimes lack the symbol, so
+            // calling them jumps to null.
+            if !(calendar.startOfDay(for: next) < today) { break }
         }
         renewalDate = next
         return true
