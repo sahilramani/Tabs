@@ -21,10 +21,7 @@ struct FittingRow<Label: View, Value: View>: View {
             HStack {
                 label
                 Spacer()
-                // It fits, so it gets the width it asks for. A date picker
-                // that is offered less at first shortens its date.
                 value
-                    .fixedSize(horizontal: true, vertical: false)
             }
             VStack(alignment: .leading, spacing: 4) {
                 label
@@ -32,9 +29,7 @@ struct FittingRow<Label: View, Value: View>: View {
             }
             // Buttons and menus center the lines of their label.
             .multilineTextAlignment(.leading)
-            // On a small screen the largest dates are a little wider than the
-            // row. With a width of its own it keeps the label in line.
-            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 }
