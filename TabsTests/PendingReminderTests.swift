@@ -17,6 +17,11 @@ final class PendingReminderTests: XCTestCase {
     private let center = UNUserNotificationCenter.current()
 
     override func setUp() async throws {
+        // Without it the host app runs its launch refresh, which races ours.
+        XCTAssertNotNil(
+            ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"],
+            "XCTestConfigurationFilePath isn't set, so the host app ran its launch work"
+        )
         let granted = try await center.requestAuthorization(options: [.alert, .provisional])
         try XCTSkipUnless(granted, "Notifications are turned off for Tabs on this simulator")
         center.removeAllPendingNotificationRequests()
