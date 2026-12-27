@@ -25,7 +25,9 @@ heuristics may still change between releases.
 - Rows on the home screen fade out under the add button, which used to sit on
   top of whichever price was there.
 - From iOS 26 on, sheets are closed and saved with the system's symbols instead
-  of words.
+  of words, and the questions before deleting a subscription or emptying the
+  trash come out of the button that asks. They used to point at the middle of
+  the list.
 - The site points at the open TestFlight beta instead of an App Store release
   that has not shipped, and no longer advertises iPad support.
 
@@ -33,6 +35,10 @@ heuristics may still change between releases.
 - Tabs no longer crashes on launch on early iOS 27.2 runtimes when a renewal
   is overdue. Rolling the date forward used `Date`'s `>=`, which those
   runtimes are missing.
+- Opening the trash no longer freezes Tabs on iOS 17. The screen rebuilt itself
+  without end.
+- From iOS 18 on, scrolling a sheet or pulling it down no longer presses the
+  button under the finger, which could pick an import option or open a link.
 - A subscription that renews on the 31st stays on the 31st. Rolling it through
   February used to move it to the 28th for good.
 - Renewal reminders keep coming when Tabs isn't opened. Each subscription had
