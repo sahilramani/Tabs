@@ -1,7 +1,7 @@
 """Temporary. Runs "test:times ..." and prints what matters of each, then the probe on each variant of the app."""
 import glob, json, os, pathlib, re, shutil, subprocess, sys, time
 
-UDID, PLAIN = os.environ["UDID"], os.environ.get("PLAIN") == "true"
+UDID, PLAIN = os.environ["UDID"], os.environ.get("PLAIN", "")
 TESTS, VARIANTS = os.environ.get("TESTS", "").split(), os.environ.get("VARIANTS", "").split()
 COMMON = ["-scheme", "TabsUITests", "-destination", f"id={UDID}", "-derivedDataPath", "build/DerivedData"]
 
@@ -37,6 +37,9 @@ def run(name, times, label=""):
         return
     if not ended:
         show(*lines[-25:], sep="\n  ")
+    for number, line in enumerate(lines):
+        if line.startswith("On screen when"):
+            show(*["    | " + l[:170] for l in lines[number:number + 75]], sep="\n")
     # The last steps of each run that failed, and what it said.
     steps = []
     for line in lines:
@@ -72,44 +75,33 @@ def replace(path, old, new):
     file.write_text(text.replace(old, new))
 
 
-PATCHES = {
-    "late": lambda: replace("Tabs/Views/ContentView.swift", "        _ = path.popLast()\n",
-                            "        Task { try? await Task.sleep(for: .seconds(1)); _ = path.popLast() }\n"),
-    "always": lambda: replace("Tabs/Views/ContentView.swift", "                if !trashedSubscriptions.isEmpty {\n",
-                              "                if true {\n"),
-}
-
-
 def probe(variant):
-    """The app from another commit ("v0.3.0"), or this one with a patch ("late")."""
+    """The closing test on the app from a commit, with a record of what still moves in it."""
+    commit, _, times = variant.partition(":")
     shutil.rmtree("Tabs")
-    source = "HEAD"
-    if variant != "head" and variant not in PATCHES:
-        subprocess.run(["git", "fetch", "-q", "--depth", "1", "origin", variant], check=True)
-        source = "FETCH_HEAD"
-    subprocess.run(["git", "checkout", "-q", source, "--", "Tabs"], check=True)
-    PATCHES.get(variant, lambda: None)()
+    subprocess.run(["git", "fetch", "-q", "--depth", "1", "origin", commit], check=True)
+    subprocess.run(["git", "checkout", "-q", "FETCH_HEAD", "--", "Tabs"], check=True)
     replace("Tabs/TabsApp.swift", "struct TabsApp: App {\n",
             "struct TabsApp: App {\n    private let probe: Void = Probe.start()\n")
     shutil.copy(".github/scratch/Probe.swift", "Tabs/")
-    shutil.copy(".github/scratch/ProbeTests.swift", "TabsUITests/")
     show(f"=== PROBE of {variant}")
     if not build():
         return
     log = pathlib.Path("/tmp/animations.txt")
     log.unlink(missing_ok=True)
-    subprocess.run(["xcrun", "simctl", "uninstall", UDID, "com.sahilramani.tabs"])
-    lines = test("ProbeTests", f"build/probe-{variant}.xcresult")
-    show(*[l[:230] for l in lines if "PROBE " in l or "error: -[" in l] or lines[-25:], sep="\n  ")
-    # Each state once, with the first time it was seen.
-    if log.exists():
-        seen = set()
-        for entry in re.split(r"\n(?=\d)", log.read_text()):
-            first, _, rest = entry.partition("\n")
-            state = re.sub(r"age -?\d+", "", rest)
-            if rest.strip() and state not in seen:
-                seen.add(state)
-                show(first, rest[:2500])
+    run("testScreensCloseWhenDone", times, f"-{commit[:7]}")
+    # What changed besides animations, and every animation that ends when something is stuck.
+    last = None
+    for entry in re.split(r"\n(?=\d)", log.read_text() if log.exists() else ""):
+        first, _, rest = entry.partition("\n")
+        entries = [l.strip() for l in rest.splitlines() if l.strip()]
+        state = sorted(l for l in entries if not l.startswith("ANIMATION"))
+        moving = [l for l in entries if l.startswith("ANIMATION") and "ANIMATION match-" not in l]
+        if state != last:
+            show("STATE", first, state, f"{len(entries) - len(state)} animations")
+            if any("TRANSITION" in l or "IGNORES" in l for l in state):
+                show(*["    " + l[:260] for l in moving[:12]], sep="\n")
+        last = state
 
 
 if TESTS:
@@ -120,7 +112,7 @@ if TESTS:
 if PLAIN:
     replace("Tabs/Views/SheetButtons.swift", "simultaneousGesture(TapGesture())", "self")
     if build():
-        run("testPullingASheetPicksNothing", "1", "-without")
+        run("testPullingASheetPicksNothing", PLAIN, "-without")
 for variant in VARIANTS:
     try:
         probe(variant)
