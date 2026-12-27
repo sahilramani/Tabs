@@ -40,10 +40,15 @@ heuristics may still change between releases.
   pending notifications, and tops them up whenever it is opened.
 - Reminders resume after notification permission is turned back on. A
   subscription saved while it was off never got one.
+- The first save on iOS 27 gets its reminders. The system refuses them for a
+  moment after notifications are allowed, and Tabs didn't try again until it
+  was next opened.
+- The "Renewal reminders are off" banner follows the answer to the permission
+  prompt right away.
 - A store that can't be opened is set aside instead of deleted, and Tabs says
   so. It used to remove the database and start empty without a word.
 - iPhone Duo: the review screen's chips wrap instead of running off the card
-  when folded, the import sheet's captions wrap, and the home list keeps to a
+  when folded, the import sheet's captions wrap, and every list keeps to a
   readable width when unfolded.
 - Every screen survives accessibility text sizes. Names were cut down to a
   letter, prices clipped, buttons truncated, and the ALPHA badge read "ALP...".

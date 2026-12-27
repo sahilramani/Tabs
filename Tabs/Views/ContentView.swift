@@ -85,7 +85,13 @@ struct ContentView: View {
 
     /// True when the user denied notification permission, so renewal reminders
     /// silently won't fire — surfaced as a banner with a path to Settings.
-    @State private var remindersDisabled = false
+    /// Only nags when there's actually something to remind about.
+    private var remindersDisabled: Bool {
+        #if DEBUG
+        if CommandLine.arguments.contains("--seed-reminders-off") { return true }
+        #endif
+        return NotificationManager.shared.isDenied && !activeSubscriptions.isEmpty
+    }
 
     @Environment(\.openURL) private var openURL
 
@@ -240,12 +246,12 @@ struct ContentView: View {
                 }
                 #endif
                 refreshRenewals()
-                await refreshReminderPermission()
+                await NotificationManager.shared.refreshPermission()
             }
             .onChange(of: scenePhase) { _, newPhase in
                 if newPhase == .active {
                     refreshRenewals()
-                    Task { await refreshReminderPermission() }
+                    Task { await NotificationManager.shared.refreshPermission() }
                 }
             }
             // Image path: PhotosPicker binds a selected item; we load its data
@@ -515,19 +521,6 @@ struct ContentView: View {
                 .strokeBorder(Theme.warning.opacity(0.3), lineWidth: 1)
         )
         .accessibilityElement(children: .combine)
-    }
-
-    /// Refreshes the reminder-disabled banner from the live permission state.
-    private func refreshReminderPermission() async {
-        #if DEBUG
-        if CommandLine.arguments.contains("--seed-reminders-off") {
-            remindersDisabled = true
-            return
-        }
-        #endif
-        let enabled = await NotificationManager.shared.remindersEnabled()
-        // Only nag when there's actually something to remind about.
-        remindersDisabled = !enabled && !activeSubscriptions.isEmpty
     }
 
     // MARK: - Renewal upkeep

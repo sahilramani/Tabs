@@ -22,17 +22,10 @@ final class PendingReminderTests: XCTestCase {
             ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"],
             "XCTestConfigurationFilePath isn't set, so the host app ran its launch work"
         )
-        let granted = try await center.requestAuthorization(options: [.alert, .provisional])
-        try XCTSkipUnless(granted, "Notifications are turned off for Tabs on this simulator")
-        // The app carries on when the center refuses a request, so say here
-        // why one would be refused.
-        let content = UNMutableNotificationContent()
-        content.title = "Test"
-        try await center.add(UNNotificationRequest(
-            identifier: "test",
-            content: content,
-            trigger: UNTimeIntervalNotificationTrigger(timeInterval: 3600, repeats: false)
-        ))
+        // On a new simulator with iOS 27, the system refuses requests for a
+        // moment after this, as it does after a real "Allow".
+        let isAllowed = await NotificationManager.shared.requestAuthorization(options: [.alert, .provisional])
+        try XCTSkipUnless(isAllowed, "Notifications are turned off for Tabs on this simulator")
         center.removeAllPendingNotificationRequests()
     }
 

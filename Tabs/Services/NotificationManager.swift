@@ -8,6 +8,7 @@
 //
 
 import Foundation
+import Observation
 import SwiftData
 import UserNotifications
 
@@ -19,6 +20,7 @@ import UserNotifications
 /// `UNUserNotificationCenter`'s own `async` calls offload their work internally,
 /// so main-actor isolation here costs nothing.
 @MainActor
+@Observable
 final class NotificationManager {
 
     static let shared = NotificationManager()
@@ -87,25 +89,36 @@ final class NotificationManager {
         [base] + (0..<occurrencesPerSubscription).map { "\(base).\($0)" }
     }
 
+    /// Whether the user has turned notifications down, so no reminder fires.
+    /// `false` before the first save has asked, so nothing nags until then.
+    private(set) var isDenied = false
+
     /// Requests notification permission. Safe to call repeatedly.
     @discardableResult
-    func requestAuthorization() async -> Bool {
-        do {
-            return try await UNUserNotificationCenter.current()
-                .requestAuthorization(options: [.alert, .sound, .badge])
-        } catch {
-            // Authorization failures are non-fatal: the subscription is still
-            // saved, the user just won't get a local reminder.
-            return false
-        }
+    func requestAuthorization(
+        options: UNAuthorizationOptions = [.alert, .sound, .badge]
+    ) async -> Bool {
+        // Failures are non-fatal: the subscription is still saved, the user
+        // just won't get a local reminder.
+        let isAllowed = (try? await UNUserNotificationCenter.current()
+            .requestAuthorization(options: options)) ?? false
+        allowedAt = isAllowed ? .now : nil
+        isDenied = !isAllowed
+        return isAllowed
     }
 
-    /// Whether reminders would actually fire. `false` only when the user has
-    /// explicitly denied permission — `.notDetermined` returns `true` so we
-    /// don't nag before the first save has even asked.
-    func remindersEnabled() async -> Bool {
+    /// When permission was last confirmed. iOS 27 can take a moment to act on
+    /// a new one, and until then it refuses requests as if it were denied.
+    private var allowedAt: ContinuousClock.Instant?
+    private var isSettlingIn: Bool {
+        guard let allowedAt else { return false }
+        return allowedAt.duration(to: .now) < .seconds(60)
+    }
+
+    /// Catches up with a change made in the Settings app.
+    func refreshPermission() async {
         let settings = await UNUserNotificationCenter.current().notificationSettings()
-        return settings.authorizationStatus != .denied
+        isDenied = settings.authorizationStatus == .denied && !isSettlingIn
     }
 
     /// Bumped by every change, so a refresh suspended mid-way notices its plan
@@ -121,36 +134,48 @@ final class NotificationManager {
         isRefreshing = true
         defer { isRefreshing = false }
 
-        let center = UNUserNotificationCenter.current()
-        var completed: Int
-        repeat {
-            completed = generation
+        while true {
+            let current = generation
             // A failed read must not look like an empty list and clear everything.
             guard let subscriptions = try? context.fetch(FetchDescriptor<Subscription>()) else { return }
-            let planned = Self.plan(for: subscriptions)
+            let isAccepted = await schedule(Self.plan(for: subscriptions), for: current)
+            if current != generation { continue }
+            // A refusal is non-fatal: permission is off, and the next refresh
+            // tries again. Unless it was only just given.
+            if isAccepted || !isSettlingIn || Task.isCancelled { return }
+            try? await Task.sleep(for: .seconds(1))
+        }
+    }
 
-            let wanted = Set(planned.map(\.identifier))
-            let pending = await center.pendingNotificationRequests().map(\.identifier)
-            center.removePendingNotificationRequests(withIdentifiers: pending.filter { !wanted.contains($0) })
+    /// Makes the pending requests match `planned`, unless `generation` moves on
+    /// first. Returns `false` if the system refused any.
+    private func schedule(_ planned: [PlannedReminder], for current: Int) async -> Bool {
+        let center = UNUserNotificationCenter.current()
+        let wanted = Set(planned.map(\.identifier))
+        let pending = await center.pendingNotificationRequests().map(\.identifier)
+        center.removePendingNotificationRequests(withIdentifiers: pending.filter { !wanted.contains($0) })
 
-            for reminder in planned {
-                guard completed == generation else { break }
-                let content = UNMutableNotificationContent()
-                content.title = "Upcoming renewal"
-                content.body = reminder.body
-                content.sound = .default
-                let components = Calendar.current.dateComponents(
-                    [.year, .month, .day, .hour, .minute], from: reminder.fireDate
-                )
-                // Non-fatal: adding fails while permission is denied, and the
-                // next refresh tries again.
-                try? await center.add(UNNotificationRequest(
+        var isAccepted = true
+        for reminder in planned {
+            guard current == generation else { break }
+            let content = UNMutableNotificationContent()
+            content.title = "Upcoming renewal"
+            content.body = reminder.body
+            content.sound = .default
+            let components = Calendar.current.dateComponents(
+                [.year, .month, .day, .hour, .minute], from: reminder.fireDate
+            )
+            do {
+                try await center.add(UNNotificationRequest(
                     identifier: reminder.identifier,
                     content: content,
                     trigger: UNCalendarNotificationTrigger(dateMatching: components, repeats: false)
                 ))
+            } catch {
+                isAccepted = false
             }
-        } while completed != generation
+        }
+        return isAccepted
     }
 
     /// Re-plans after `subscription` was added or changed.
