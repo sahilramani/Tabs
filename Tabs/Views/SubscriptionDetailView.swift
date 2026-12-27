@@ -100,16 +100,6 @@ struct SubscriptionDetailView: View {
             }
             Button("Cancel", role: .cancel) {}
         }
-        .confirmationDialog(
-            "Delete Subscription?",
-            isPresented: $isShowingDeleteConfirmation,
-            titleVisibility: .visible
-        ) {
-            Button("Delete Subscription", role: .destructive) { moveToTrash() }
-            Button("Keep", role: .cancel) {}
-        } message: {
-            Text("It moves to the Trash — you can restore it from there.")
-        }
         .onAppear {
             if entrySnapshot == nil { entrySnapshot = currentSnapshot }
         }
@@ -314,6 +304,18 @@ struct SubscriptionDetailView: View {
                 isShowingDeleteConfirmation = true
             } label: {
                 actionLabel("Delete Subscription", color: Theme.destructive)
+            }
+            // On the row, because from iOS 26 on the question comes out of
+            // whatever it is attached to.
+            .confirmationDialog(
+                "Delete Subscription?",
+                isPresented: $isShowingDeleteConfirmation,
+                titleVisibility: .visible
+            ) {
+                Button("Delete Subscription", role: .destructive) { moveToTrash() }
+                Button("Keep", role: .cancel) {}
+            } message: {
+                Text("It moves to the Trash — you can restore it from there.")
             }
         } footer: {
             VStack(spacing: 4) {

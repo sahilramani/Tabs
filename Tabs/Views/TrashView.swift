@@ -68,15 +68,23 @@ struct TrashView: View {
         .readableColumn(title: "Trash")
         .toolbar {
             if !sortedTrashed.isEmpty {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Empty", role: .destructive) {
-                        isShowingEmptyConfirmation = true
-                    }
-                    .tint(Theme.destructive)
-                }
+                ToolbarItem(placement: .topBarTrailing) { emptyButton }
             }
         }
-        // Emptying the trash is the one irreversible step here, so it confirms.
+        // Once the trash is empty there's nothing left to manage — pop back.
+        .onChange(of: sortedTrashed.isEmpty) { _, isEmpty in
+            if isEmpty { goBack() }
+        }
+    }
+
+    /// Emptying the trash is the one irreversible step here, so it confirms.
+    /// The question is attached to the button, because from iOS 26 on it comes
+    /// out of whatever it is attached to.
+    private var emptyButton: some View {
+        Button("Empty", role: .destructive) {
+            isShowingEmptyConfirmation = true
+        }
+        .tint(Theme.destructive)
         .confirmationDialog(
             "Empty the trash?",
             isPresented: $isShowingEmptyConfirmation,
@@ -87,10 +95,6 @@ struct TrashView: View {
             }
         } message: {
             Text("This permanently removes every subscription in the trash, along with its detected charges. This can't be undone.")
-        }
-        // Once the trash is empty there's nothing left to manage — pop back.
-        .onChange(of: sortedTrashed.isEmpty) { _, isEmpty in
-            if isEmpty { goBack() }
         }
     }
 
