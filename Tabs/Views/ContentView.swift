@@ -28,6 +28,12 @@ struct ContentView: View {
     private static let maxListWidth: CGFloat = 600
     @State private var listWidth: CGFloat = 0
 
+    /// The horizontal margin that centers a `maxListWidth` column, or nil
+    /// when the screen isn't wide enough to need one.
+    private var columnMargin: CGFloat? {
+        listWidth > Self.maxListWidth + 40 ? (listWidth - Self.maxListWidth) / 2 : nil
+    }
+
     /// The on-device scanner. Stateless, so a single shared instance is fine.
     private let scanner = LocalStatementScannerService()
 
@@ -80,6 +86,7 @@ struct ContentView: View {
     @State private var remindersDisabled = false
 
     @Environment(\.openURL) private var openURL
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     /// Active (non-cancelled) subscriptions; the spend total counts only these.
     private var activeSubscriptions: [Subscription] {
@@ -122,12 +129,15 @@ struct ContentView: View {
                 subscriptionList
                 if isScanning { scanningOverlay }
             }
-            .overlay(alignment: .bottomTrailing) {
+            // A bottom bar rather than an overlay: rows fade out beneath the
+            // button instead of showing a half-covered price, and the bar's
+            // height keeps the last row clear of it.
+            .modifier(AddButtonBar {
                 addButton
                     .padding(.trailing, 20)
                     .padding(.bottom, 30)
                     .opacity(isScanning ? 0 : 1)
-            }
+            })
             // Folders and PDFs can also be dragged in from Finder (Catalyst)
             // or another app (iPad). Decoded via NSItemProvider's file-url
             // representation — the typed `dropDestination(for: URL.self)`
@@ -144,7 +154,21 @@ struct ContentView: View {
                 return true
             }
             .navigationTitle("Tabs")
+            // Inline while the rows sit in a centered column, so the title
+            // isn't left stranded at the screen's edge (see the principal
+            // toolbar item); large otherwise.
+            .navigationBarTitleDisplayMode(columnMargin == nil ? .large : .inline)
             .toolbar {
+                // On a wide screen the system puts an inline title at the
+                // bar's leading edge, as far from the column as the large
+                // one; centered, it sits over the column.
+                if columnMargin != nil {
+                    ToolbarItem(placement: .principal) {
+                        Text("Tabs")
+                            .font(.headline)
+                            .accessibilityAddTraits(.isHeader)
+                    }
+                }
                 if !trashedSubscriptions.isEmpty {
                     ToolbarItem(placement: .topBarLeading) {
                         NavigationLink {
@@ -312,6 +336,21 @@ struct ContentView: View {
     @ViewBuilder
     private var subscriptionList: some View {
         if subscriptions.isEmpty {
+            // Scrolls only when it doesn't fit: at the largest text sizes
+            // the Add button fell off the bottom of the screen.
+            ViewThatFits(in: .vertical) {
+                emptyState
+                    .fixedSize(horizontal: false, vertical: true)
+                ScrollView {
+                    emptyState
+                }
+            }
+        } else {
+            subscriptionListContent
+        }
+    }
+
+    private var emptyState: some View {
             ContentUnavailableView {
                 Label("No subscriptions yet", systemImage: "creditcard.trianglebadge.exclamationmark")
             } description: {
@@ -328,7 +367,10 @@ struct ContentView: View {
                     .font(.footnote)
                     .foregroundStyle(Theme.accent)
             }
-        } else {
+    }
+
+    @ViewBuilder
+    private var subscriptionListContent: some View {
             List {
                 Section {
                     // A hair of leading inset keeps the first glyph clear of
@@ -397,17 +439,15 @@ struct ContentView: View {
                 }
             }
             .listStyle(.insetGrouped)
-            // Keep the last row clear of the floating add button.
-            .contentMargins(.bottom, 96, for: .scrollContent)
             // On a wide screen (an unfolded iPhone Duo) hold the rows to a
             // readable column so a name and its price stay together.
-            .contentMargins(
-                .horizontal,
-                listWidth > Self.maxListWidth + 40 ? (listWidth - Self.maxListWidth) / 2 : nil,
-                for: .scrollContent
-            )
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { listWidth = $0 }
-        }
+            .contentMargins(.horizontal, columnMargin, for: .scrollContent)
+            // The margins are measured from the screen's edges, safe areas
+            // included (an unfolded Duo has a status column on the trailing
+            // side), so the measured width has to include them too.
+            .onGeometryChange(for: CGFloat.self) {
+                $0.size.width + $0.safeAreaInsets.leading + $0.safeAreaInsets.trailing
+            } action: { listWidth = $0 }
     }
 
     // MARK: - Spend header
@@ -452,7 +492,7 @@ struct ContentView: View {
     /// Shown when notification permission is denied: renewal reminders won't
     /// fire, with a one-tap path to the system settings to turn them back on.
     private var reminderBanner: some View {
-        HStack(spacing: Theme.Space.m) {
+        HStack(alignment: dynamicTypeSize.isAccessibilitySize ? .top : .center, spacing: Theme.Space.m) {
             Image(systemName: "bell.slash.fill")
                 .foregroundStyle(Theme.warning)
             VStack(alignment: .leading, spacing: 2) {
@@ -462,16 +502,19 @@ struct ContentView: View {
                 Text("Turn on notifications to get a heads-up before you're charged.")
                     .font(.caption)
                     .foregroundStyle(Theme.secondary)
+                // At accessibility sizes the button sits under the text;
+                // beside it, it left the text a column a word or two wide.
+                if dynamicTypeSize.isAccessibilitySize {
+                    reminderSettingsButton
+                        .padding(.top, Theme.Space.s)
+                }
             }
-            Spacer(minLength: Theme.Space.s)
-            if let settingsURL = URL(string: UIApplication.openSettingsURLString) {
-                Button("Settings") { openURL(settingsURL) }
-                    .font(.caption.weight(.semibold))
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
-                    .tint(Theme.accent)
+            if !dynamicTypeSize.isAccessibilitySize {
+                Spacer(minLength: Theme.Space.s)
+                reminderSettingsButton
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(Theme.Space.m)
         .background(
             RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous)
@@ -484,9 +527,25 @@ struct ContentView: View {
         .accessibilityElement(children: .combine)
     }
 
+    @ViewBuilder
+    private var reminderSettingsButton: some View {
+        if let settingsURL = URL(string: UIApplication.openSettingsURLString) {
+            Button("Settings") { openURL(settingsURL) }
+                .font(.caption.weight(.semibold))
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+                .tint(Theme.accent)
+        }
+    }
+
     /// Refreshes the reminder-disabled banner from the live permission state.
     private func refreshReminderPermission() async {
-        let enabled = await NotificationManager.shared.remindersEnabled()
+        var enabled = await NotificationManager.shared.remindersEnabled()
+        #if DEBUG
+        // `--seed-reminders-off` shows the banner without denying the
+        // system prompt.
+        if CommandLine.arguments.contains("--seed-reminders-off") { enabled = false }
+        #endif
         // Only nag when there's actually something to remind about.
         remindersDisabled = !enabled && !activeSubscriptions.isEmpty
     }
@@ -575,46 +634,17 @@ struct ContentView: View {
     private var scanningOverlay: some View {
         ZStack {
             Color.black.opacity(0.28).ignoresSafeArea()
-            VStack(spacing: Theme.Space.l) {
-                ProgressView()
-                    .controlSize(.large)
-                    .tint(Theme.accent)
-
-                Text(scanStatusText.isEmpty ? "Reading your statement privately…" : scanStatusText)
-                    .font(.tabsSubhead)
-                    .foregroundStyle(Theme.label)
-                    .multilineTextAlignment(.center)
-
-                // Thin indeterminate accent track.
-                ProgressView()
-                    .progressViewStyle(.linear)
-                    .tint(Theme.accent)
-                    .frame(height: 4)
-
-                // Rotating, reassuring step caption.
-                Text(scanStep)
-                    .font(.caption2)
-                    .foregroundStyle(Theme.secondary)
-                    .multilineTextAlignment(.center)
-                    .transition(.opacity)
-                    .id(scanStep)
-
-                Label("Nothing is uploaded", systemImage: "lock.fill")
-                    .font(.caption2)
-                    .foregroundStyle(Theme.accent)
-
-                Button("Cancel") { scanTask?.cancel() }
-                    .font(.subheadline.weight(.medium))
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                    .tint(Theme.secondary)
-                    .padding(.top, Theme.Space.xs)
+            // Scrolls only when the card doesn't fit, so Cancel stays
+            // reachable at the largest text sizes on the smallest phones.
+            ViewThatFits(in: .vertical) {
+                scanningCard
+                    .fixedSize(horizontal: false, vertical: true)
+                ScrollView {
+                    scanningCard
+                        .padding(.vertical, Theme.Space.l)
+                }
+                .scrollBounceBehavior(.basedOnSize)
             }
-            .padding(Theme.Space.xxl)
-            .frame(maxWidth: 256)
-            .tabsGlass(26)
-            // Soft enough to read as elevation in light mode, not a blot.
-            .shadow(color: .black.opacity(0.3), radius: 24, y: 6)
         }
         .transition(.opacity)
         .accessibilityElement(children: .combine)
@@ -636,6 +666,55 @@ struct ContentView: View {
                 try? await Task.sleep(for: .seconds(1.1))
             }
         }
+    }
+
+    private var scanningCard: some View {
+            VStack(spacing: Theme.Space.l) {
+                ProgressView()
+                    .controlSize(.large)
+                    .tint(Theme.accent)
+
+                Text(scanStatusText.isEmpty ? "Reading your statement privately…" : scanStatusText)
+                    .font(.tabsSubhead)
+                    .foregroundStyle(Theme.label)
+                    .multilineTextAlignment(.center)
+
+                // Thin indeterminate accent track.
+                ProgressView()
+                    .progressViewStyle(.linear)
+                    .tint(Theme.accent)
+                    .frame(height: 4)
+
+                // Rotating, reassuring step caption. Left out at accessibility
+                // sizes, where its changing height would keep moving Cancel.
+                if !dynamicTypeSize.isAccessibilitySize {
+                    Text(scanStep)
+                        .font(.caption2)
+                        .foregroundStyle(Theme.secondary)
+                        .multilineTextAlignment(.center)
+                        .transition(.opacity)
+                        .id(scanStep)
+                }
+
+                Label("Nothing is uploaded", systemImage: "lock.fill")
+                    .font(.caption2)
+                    .foregroundStyle(Theme.accent)
+
+                Button("Cancel") { scanTask?.cancel() }
+                    .font(.subheadline.weight(.medium))
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .tint(Theme.secondary)
+                    .padding(.top, Theme.Space.xs)
+            }
+            .padding(Theme.Space.xxl)
+            // At accessibility sizes, the screen's width less margins: at 256
+            // every line was cut to a word.
+            .frame(maxWidth: dynamicTypeSize.isAccessibilitySize ? .infinity : 256)
+            .tabsGlass(26)
+            // Soft enough to read as elevation in light mode, not a blot.
+            .shadow(color: .black.opacity(0.3), radius: 24, y: 6)
+            .padding(.horizontal, dynamicTypeSize.isAccessibilitySize ? Theme.Space.l : 0)
     }
 
     // MARK: - Import handlers
@@ -733,8 +812,13 @@ struct ContentView: View {
     /// - `--seed-import` presents the import sheet.
     /// - `--seed-detail` pushes the soonest-renewing active subscription,
     ///   so it needs `--seed-demo` (or a real store) to have anything to show.
+    /// - `--seed-scanning` shows the scanning overlay and leaves it up.
     private func seedLaunchScreen() {
         let arguments = CommandLine.arguments
+        if arguments.contains("--seed-scanning") {
+            scanStatusText = "Reading your bank statements privately…"
+            isScanning = true
+        }
         if arguments.contains("--seed-review"), reviewItem == nil {
             reviewItem = DraftsBox(
                 drafts: Self.demoReviewDrafts, source: "bank statements",
@@ -784,6 +868,49 @@ struct ContentView: View {
         ]
     }
     #endif
+}
+
+/// Hosts the floating add button as a bottom bar. On iOS 26 that's a safe
+/// area bar with a soft scroll edge effect; earlier, an inset with a short
+/// fade to the list background. Either way, touches beside the button pass
+/// through to the list.
+private struct AddButtonBar<Accessory: View>: ViewModifier {
+    @ViewBuilder var button: Accessory
+
+    func body(content: Content) -> some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26, *) {
+            content
+                .safeAreaBar(edge: .bottom) { bar }
+                .scrollEdgeEffectStyle(.soft, for: .bottom)
+        } else {
+            fallback(content: content)
+        }
+        #else
+        fallback(content: content)
+        #endif
+    }
+
+    private var bar: some View {
+        HStack {
+            Spacer(minLength: 0)
+            button
+        }
+    }
+
+    private func fallback(content: Content) -> some View {
+        content.safeAreaInset(edge: .bottom, spacing: 0) {
+            bar.background(alignment: .bottom) {
+                LinearGradient(
+                    colors: [Color(uiColor: .systemGroupedBackground).opacity(0),
+                             Color(uiColor: .systemGroupedBackground)],
+                    startPoint: .top, endPoint: .center
+                )
+                .ignoresSafeArea(edges: .bottom)
+                .allowsHitTesting(false)
+            }
+        }
+    }
 }
 
 /// The floating add button's chrome: Liquid Glass on iOS 26, a plain accent

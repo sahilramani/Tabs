@@ -146,20 +146,37 @@ struct ScanReviewView: View {
         }
     }
 
+    private var saveBarTitle: String {
+        selectedCount > 0
+            ? "Save \(selectedCount) subscription\(selectedCount == 1 ? "" : "s")"
+            : "Save subscriptions"
+    }
+
+    private func saveBarText(_ title: String) -> some View {
+        Text(title)
+            .font(.body.weight(.bold))
+            .foregroundStyle(.black)
+            .multilineTextAlignment(.center)
+            .contentTransition(.numericText())
+    }
+
     /// Pinned primary action: full-width capsule with the live count.
     private var saveBar: some View {
         Button {
             saveSelected()
         } label: {
-            Text(selectedCount > 0
-                 ? "Save \(selectedCount) subscription\(selectedCount == 1 ? "" : "s")"
-                 : "Save subscriptions")
-                .font(.body.weight(.bold))
-                .foregroundStyle(.black)
-                .frame(maxWidth: .infinity)
-                .frame(height: 54)
-                .contentTransition(.numericText())
+            // The full phrase when it fits on one line, else the short one,
+            // which may wrap: at the largest text sizes the full phrase
+            // wrapped to a pill a third of the screen tall.
+            ViewThatFits(in: .horizontal) {
+                saveBarText(saveBarTitle).lineLimit(1)
+                saveBarText(selectedCount > 0 ? "Save \(selectedCount)" : "Save")
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 8)
+            .frame(minHeight: 54)
         }
+        .accessibilityLabel(saveBarTitle)
         .background(Theme.accent.opacity(selectedCount == 0 ? 0.35 : 1), in: Capsule())
         .disabled(selectedCount == 0)
         .padding(.horizontal, 20)
@@ -274,7 +291,11 @@ private struct CandidateCard: View {
     let isExpanded: Bool
     let onToggleEvidence: () -> Void
 
-    @FocusState private var isNameFocused: Bool
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    /// At accessibility sizes the price took the whole row and squeezed the
+    /// name to its first letter; there the two stack.
+    private var isStacked: Bool { dynamicTypeSize.isAccessibilitySize }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -303,26 +324,39 @@ private struct CandidateCard: View {
             .accessibilityLabel("Include \(draft.name)")
             .accessibilityValue(draft.isSelected ? "selected" : "not selected")
 
-            TextField("Name", text: $draft.name)
-                .font(.headline)
-                .foregroundStyle(isNameFocused ? Theme.accent : Theme.label)
-                .focused($isNameFocused)
-
-            Spacer(minLength: 8)
-
-            TextField(
-                "Price",
-                value: $draft.price,
-                format: .currency(code: draft.currencyCode ?? CurrencyFormat.code)
-            )
-            .font(.body.weight(.bold))
-            .monospacedDigit()
-            .foregroundStyle(Theme.label)
-            .keyboardType(.decimalPad)
-            .multilineTextAlignment(.trailing)
-            .fixedSize()
-            .accessibilityLabel("Price for \(draft.name)")
+            // One layout switched in place, so a field keeps its focus when
+            // the text size changes.
+            let layout = isStacked
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                : AnyLayout(HStackLayout(spacing: 12))
+            layout {
+                nameField
+                if !isStacked { Spacer(minLength: 8) }
+                priceField
+            }
         }
+    }
+
+    private var nameField: some View {
+        WrappingNameField("Name", text: $draft.name)
+            .font(.headline)
+    }
+
+    private var priceField: some View {
+        TextField(
+            "Price",
+            value: $draft.price,
+            format: .currency(code: draft.currencyCode ?? CurrencyFormat.code)
+        )
+        .font(.body.weight(.bold))
+        .monospacedDigit()
+        .foregroundStyle(Theme.label)
+        .keyboardType(.decimalPad)
+        .multilineTextAlignment(isStacked ? .leading : .trailing)
+        // Stacked, it takes the card's width instead of its own, so a long
+        // price can't run off the card.
+        .fixedSize(horizontal: !isStacked, vertical: true)
+        .accessibilityLabel("Price for \(draft.name)")
     }
 
     private var selectionCircle: some View {
@@ -398,17 +432,8 @@ private struct CandidateCard: View {
     private var evidenceBox: some View {
         VStack(alignment: .leading, spacing: 5) {
             ForEach(draft.transactions) { transaction in
-                HStack(spacing: 8) {
-                    Text(Self.shortDate(transaction.date))
-                        .foregroundStyle(Theme.secondary)
-                    Text(RecurringChargeDetector.merchantDescription(from: transaction.rawLine))
-                        .foregroundStyle(Theme.secondary)
-                        .lineLimit(1)
-                    Spacer(minLength: 8)
-                    Text(transaction.formattedAmount)
-                        .foregroundStyle(Theme.accent)
-                }
-                .font(.system(size: evidenceSize, design: .monospaced))
+                evidenceLine(transaction)
+                    .font(.system(size: evidenceSize, design: .monospaced))
             }
         }
         .padding(10)
@@ -418,6 +443,45 @@ private struct CandidateCard: View {
                 .fill(Color.black.opacity(0.45))
         )
         .transition(.opacity)
+    }
+
+    /// One statement line. At accessibility sizes the merchant gets its own
+    /// unlimited line, with the date and amount under it; inline it was
+    /// squeezed to a few letters.
+    @ViewBuilder
+    private func evidenceLine(_ transaction: ScannedTransaction) -> some View {
+        let merchant = Text(RecurringChargeDetector.merchantDescription(from: transaction.rawLine))
+            .foregroundStyle(Theme.secondary)
+        let date = Text(Self.shortDate(transaction.date))
+            .foregroundStyle(Theme.secondary)
+        let amount = Text(transaction.formattedAmount)
+            .foregroundStyle(Theme.accent)
+        if isStacked {
+            VStack(alignment: .leading, spacing: 2) {
+                merchant
+                    .fixedSize(horizontal: false, vertical: true)
+                // Side by side when both fit; at the largest sizes the
+                // monospaced date and amount don't, so they stack too.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) {
+                        date.fixedSize()
+                        Spacer(minLength: 8)
+                        amount.fixedSize()
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        date
+                        amount
+                    }
+                }
+            }
+        } else {
+            HStack(spacing: 8) {
+                date
+                merchant.lineLimit(1)
+                Spacer(minLength: 8)
+                amount
+            }
+        }
     }
 
     private static func shortDate(_ date: Date?) -> String {
