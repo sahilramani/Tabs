@@ -74,6 +74,7 @@ struct SubscriptionDetailView: View {
             actionRows
         }
         .listStyle(.insetGrouped)
+        .readableColumn()
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -433,6 +434,7 @@ private struct ChargesListView: View {
                 Text("The statement lines this subscription was detected from.")
             }
         }
+        .readableColumn()
         .navigationTitle("Matched Charges")
         .navigationBarTitleDisplayMode(.inline)
     }

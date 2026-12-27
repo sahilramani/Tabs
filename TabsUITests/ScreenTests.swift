@@ -254,8 +254,7 @@ final class ScreenTests: XCTestCase {
             // Let the push, sheet or scroll animation finish.
             Thread.sleep(forTimeInterval: 1)
             let shot = display.screenshot()
-            let width = app.frame.width
-            let items = textAndControls()
+            let (items, width) = textAndControls()
             // Not the pixels: the fading scroll indicator changes those.
             let layout = items.map { "\($0.label) \($0.frame)" }
             if page > 1, layout == previous { break }
@@ -272,13 +271,20 @@ final class ScreenTests: XCTestCase {
         }
     }
 
-    private func textAndControls() -> [XCUIElementSnapshot] {
+    /// What there is to read or tap, and the width it has to fit in.
+    private func textAndControls() -> (items: [XCUIElementSnapshot], width: CGFloat) {
         func collect(_ element: XCUIElementSnapshot) -> [XCUIElementSnapshot] {
             let isWanted = [.staticText, .button, .textField, .textView].contains(element.elementType)
                 && !element.frame.isEmpty
             return (isWanted ? [element] : []) + element.children.flatMap(collect)
         }
-        return (try? app.snapshot()).map(collect) ?? []
+        guard let root = try? app.snapshot() else {
+            faults.append("\(walk): the screen couldn't be read")
+            return ([], 0)
+        }
+        // From the windows, because the app itself reports the size of iPhone
+        // Duo's cover display even when unfolded.
+        return (collect(root), root.children.map(\.frame.maxX).max() ?? root.frame.maxX)
     }
 
     /// Printed for a person to judge, because the audit also lists text that

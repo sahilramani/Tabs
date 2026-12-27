@@ -25,14 +25,8 @@ struct ContentView: View {
     @Query(sort: \Subscription.renewalDate, order: .forward)
     private var subscriptions: [Subscription]
 
-    private static let maxListWidth: CGFloat = 600
-    @State private var listWidth: CGFloat = 0
-    /// On a wide screen (an unfolded iPhone Duo) the rows keep to a readable
-    /// column, so a name and its price stay together. This is the margin that
-    /// centers it, or nil when the screen isn't wide enough to need one.
-    private var columnMargin: CGFloat? {
-        listWidth > Self.maxListWidth + 40 ? (listWidth - Self.maxListWidth) / 2 : nil
-    }
+    /// Whether the screen is wide enough that the list is held to a column.
+    @State private var isColumn = false
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -136,6 +130,7 @@ struct ContentView: View {
                 subscriptionList
                 if isScanning { scanningOverlay }
             }
+            .readableColumn(isActive: $isColumn)
             .modifier(AddButtonBar(
                 // The import sheet is glass, so the button would show through.
                 isHidden: isScanning || isShowingImportSheet,
@@ -165,11 +160,11 @@ struct ContentView: View {
                 return true
             }
             .navigationTitle("Tabs")
-            .navigationBarTitleDisplayMode(columnMargin == nil ? .large : .inline)
+            .navigationBarTitleDisplayMode(isColumn ? .inline : .large)
             .toolbar {
                 // Over a column, the system would leave either kind of title
                 // at the screen's edge, far from the rows. This centers it.
-                if columnMargin != nil {
+                if isColumn {
                     ToolbarItem(placement: .principal) {
                         Text("Tabs")
                             .font(.headline)
@@ -435,12 +430,6 @@ struct ContentView: View {
                 }
             }
             .listStyle(.insetGrouped)
-            .contentMargins(.horizontal, columnMargin, for: .scrollContent)
-            // Content margins count from the screen's edge, so the width has
-            // to include the toolbar column an unfolded iPhone Duo reserves.
-            .onGeometryChange(for: CGFloat.self) {
-                $0.size.width + $0.safeAreaInsets.leading + $0.safeAreaInsets.trailing
-            } action: { listWidth = $0 }
         }
     }
 

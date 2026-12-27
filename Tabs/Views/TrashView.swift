@@ -61,6 +61,7 @@ struct TrashView: View {
                     }
                 }
                 .listStyle(.insetGrouped)
+                .readableColumn()
             }
         }
         .navigationTitle("Trash")

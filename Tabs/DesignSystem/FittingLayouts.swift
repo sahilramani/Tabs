@@ -51,3 +51,34 @@ struct ScrollsWhenTall<Content: View>: View {
         }
     }
 }
+
+extension View {
+    /// Holds a list to a readable column in the middle of a wide screen, such
+    /// as an unfolded iPhone Duo, so a label and its value stay together.
+    /// `isActive` tells the caller whether the screen is that wide.
+    func readableColumn(isActive: Binding<Bool> = .constant(false)) -> some View {
+        modifier(ReadableColumn(isActive: isActive))
+    }
+}
+
+private struct ReadableColumn: ViewModifier {
+    private static let maxWidth: CGFloat = 600
+
+    @Binding var isActive: Bool
+    /// What centers the column, or nil while the screen isn't wide.
+    @State private var margin: CGFloat?
+
+    func body(content: Content) -> some View {
+        content
+            .contentMargins(.horizontal, margin, for: .scrollContent)
+            // Content margins count from the screen's edge, so the width has
+            // to include the toolbar column an unfolded iPhone Duo reserves.
+            .onGeometryChange(for: CGFloat.self) {
+                $0.size.width + $0.safeAreaInsets.leading + $0.safeAreaInsets.trailing
+            } action: { width in
+                let isWide = width > Self.maxWidth + 40
+                margin = isWide ? (width - Self.maxWidth) / 2 : nil
+                isActive = isWide
+            }
+    }
+}
