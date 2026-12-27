@@ -53,7 +53,13 @@ struct ContentView: View {
     @State private var isShowingFolderPicker = false
     @State private var isScanning = false
     @State private var scanStatusText = ""
-    @State private var scanStep = ""
+    private static let scanSteps = [
+        "Opening your statement",
+        "Reading text on-device",
+        "Matching recurring charges",
+        "Almost done"
+    ]
+    @State private var scanStep = 0
     /// The in-flight scan, held so the overlay's Cancel button can stop it.
     @State private var scanTask: Task<Void, Never>?
 
@@ -130,10 +136,18 @@ struct ContentView: View {
                 subscriptionList
                 if isScanning { scanningOverlay }
             }
-            .modifier(AddButtonBar(isHidden: isScanning, isOverList: !subscriptions.isEmpty) {
-                addButton
-                    .padding(.trailing, 20)
-                    .padding(.bottom, 30)
+            .modifier(AddButtonBar(
+                // The import sheet is glass, so the button would show through.
+                isHidden: isScanning || isShowingImportSheet,
+                background: Color(uiColor: subscriptions.isEmpty ? .systemBackground : .systemGroupedBackground)
+            ) {
+                // The empty message has a button of its own, and at
+                // accessibility text sizes this one would cover the message.
+                if !(subscriptions.isEmpty && dynamicTypeSize.isAccessibilitySize) {
+                    addButton
+                        .padding(.trailing, 20)
+                        .padding(.bottom, 30)
+                }
             })
             // Folders and PDFs can also be dragged in from Finder (Catalyst)
             // or another app (iPad). Decoded via NSItemProvider's file-url
@@ -338,9 +352,14 @@ struct ContentView: View {
                     Button {
                         isShowingImportSheet = true
                     } label: {
-                        Label("Add Subscriptions", systemImage: "plus")
+                        // The longest wording that fits on one line.
+                        ViewThatFits(in: .horizontal) {
+                            Label("Add Subscriptions", systemImage: "plus")
+                            Label("Add", systemImage: "plus")
+                        }
                     }
                     .buttonStyle(.borderedProminent)
+                    .accessibilityLabel("Add Subscriptions")
 
                     Label("Your data never leaves this phone", systemImage: "lock.shield")
                         .font(.footnote)
@@ -467,30 +486,36 @@ struct ContentView: View {
     /// Shown when notification permission is denied: renewal reminders won't
     /// fire, with a one-tap path to the system settings to turn them back on.
     private var reminderBanner: some View {
-        let isStacked = dynamicTypeSize.isAccessibilitySize
-        let layout = isStacked
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Space.m))
-            : AnyLayout(HStackLayout(spacing: Theme.Space.m))
-        return layout {
+        let row = AnyLayout(HStackLayout(spacing: Theme.Space.m))
+        let column = AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Space.m))
+        // Larger text needs the width: first the button moves below it, then
+        // the icon above it.
+        let isButtonBelow = dynamicTypeSize > .xLarge
+        let banner = dynamicTypeSize.isAccessibilitySize ? column : row
+        let message = isButtonBelow ? column : row
+        return banner {
             Image(systemName: "bell.slash.fill")
                 .foregroundStyle(Theme.warning)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Renewal reminders are off")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Theme.label)
-                Text("Turn on notifications to get a heads-up before you're charged.")
-                    .font(.caption)
-                    .foregroundStyle(Theme.secondary)
-            }
-            if !isStacked { Spacer(minLength: Theme.Space.s) }
-            if let settingsURL = URL(string: UIApplication.openSettingsURLString) {
-                Button("Settings") { openURL(settingsURL) }
-                    .font(.caption.weight(.semibold))
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
-                    .tint(Theme.accent)
+            message {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Renewal reminders are off")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Theme.label)
+                    Text("Turn on notifications to get a heads-up before you're charged.")
+                        .font(.caption)
+                        .foregroundStyle(Theme.secondary)
+                }
+                if !isButtonBelow { Spacer(minLength: Theme.Space.s) }
+                if let settingsURL = URL(string: UIApplication.openSettingsURLString) {
+                    Button("Settings") { openURL(settingsURL) }
+                        .font(.caption.weight(.semibold))
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                        .tint(Theme.accent)
+                }
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(Theme.Space.m)
         .background(
             RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous)
@@ -606,17 +631,10 @@ struct ContentView: View {
         // Cycle the step caption while scanning.
         .task(id: isScanning) {
             guard isScanning else { return }
-            let steps = [
-                "Opening your statement",
-                "Reading text on-device",
-                "Matching recurring charges",
-                "Almost done"
-            ]
-            var index = 0
+            scanStep = 0
             while !Task.isCancelled && isScanning {
-                withAnimation(.easeInOut(duration: 0.3)) { scanStep = steps[index] }
-                index = (index + 1) % steps.count
                 try? await Task.sleep(for: .seconds(1.1))
+                scanStep = (scanStep + 1) % Self.scanSteps.count
             }
         }
     }
@@ -643,12 +661,19 @@ struct ContentView: View {
                 // Rotating, reassuring step caption. The largest text
                 // needs its room for the Cancel button.
                 if !isLarge {
-                    Text(scanStep)
-                        .font(.caption2)
-                        .foregroundStyle(Theme.secondary)
-                        .multilineTextAlignment(.center)
-                        .transition(.opacity)
-                        .id(scanStep)
+                    // Every step takes its space, so the card keeps its height,
+                    // and one fades out before the next fades in.
+                    ZStack {
+                        ForEach(Self.scanSteps.indices, id: \.self) { step in
+                            let isCurrent = step == scanStep
+                            Text(Self.scanSteps[step])
+                                .opacity(isCurrent ? 1 : 0)
+                                .animation(.easeInOut(duration: 0.15).delay(isCurrent ? 0.15 : 0), value: scanStep)
+                        }
+                    }
+                    .font(.caption2)
+                    .foregroundStyle(Theme.secondary)
+                    .multilineTextAlignment(.center)
                 }
 
                 Label("Nothing is uploaded", systemImage: "lock.fill")
@@ -835,14 +860,15 @@ struct ContentView: View {
 /// touches beside the button reach the list.
 private struct AddButtonBar<AddButton: View>: ViewModifier {
     let isHidden: Bool
-    let isOverList: Bool
+    /// What is behind the content, for rows to fade to.
+    let background: Color
     @ViewBuilder let button: AddButton
 
     func body(content: Content) -> some View {
         #if compiler(>=6.2)
         if #available(iOS 26, *) {
             content
-                .safeAreaBar(edge: .bottom) { bar.opacity(isHidden ? 0 : 1) }
+                .safeAreaBar(edge: .bottom) { bar }
                 .scrollEdgeEffectStyle(.soft, for: .bottom)
         } else {
             fallback(content: content)
@@ -857,23 +883,20 @@ private struct AddButtonBar<AddButton: View>: ViewModifier {
             Spacer(minLength: 0)
             button
         }
+        .opacity(isHidden ? 0 : 1)
+        .animation(.easeInOut(duration: 0.2), value: isHidden)
     }
 
     private func fallback(content: Content) -> some View {
         content.safeAreaInset(edge: .bottom, spacing: 0) {
-            bar
-                .background {
-                    if isOverList {
-                        let background = Color(uiColor: .systemGroupedBackground)
-                        LinearGradient(
-                            colors: [background.opacity(0), background],
-                            startPoint: .top, endPoint: .center
-                        )
-                        .ignoresSafeArea(edges: .bottom)
-                        .allowsHitTesting(false)
-                    }
-                }
-                .opacity(isHidden ? 0 : 1)
+            bar.background {
+                LinearGradient(
+                    colors: [background.opacity(0), background],
+                    startPoint: .top, endPoint: .center
+                )
+                .ignoresSafeArea(edges: .bottom)
+                .allowsHitTesting(false)
+            }
         }
     }
 }

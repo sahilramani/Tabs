@@ -22,6 +22,7 @@ struct SubscriptionDetailView: View {
 
     /// Subscription name in the header; scales with the user's text size.
     @ScaledMetric(relativeTo: .title) private var nameSize: CGFloat = 28
+    @ScaledMetric(relativeTo: .footnote) private var dotSize: CGFloat = 6
     @Bindable var subscription: Subscription
 
     @Environment(\.dismiss) private var dismiss
@@ -191,17 +192,22 @@ struct SubscriptionDetailView: View {
     }
 
     private func chip(dot: Color, text: String, foreground: Color, background: Color) -> some View {
-        HStack(spacing: 6) {
-            Circle().fill(dot).frame(width: 7, height: 7)
-            Text(text)
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(foreground)
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
-        // A capsule while the text is one line; wrapped text needs corners
-        // that don't cut into it.
-        .background(background, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        // The dot is part of the text, so it stays with the first word when
+        // the text wraps, and grows with it.
+        let dotText = Text(Image(systemName: "circle.fill"))
+            .font(.system(size: dotSize))
+            .baselineOffset(dotSize * 0.3)
+            .foregroundStyle(dot)
+        return Text("\(dotText)  \(text)")
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(foreground)
+            .multilineTextAlignment(.center)
+            .accessibilityLabel(text)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            // A capsule while the text is one line; wrapped text needs corners
+            // that don't cut into it.
+            .background(background, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
     // MARK: - Billing card

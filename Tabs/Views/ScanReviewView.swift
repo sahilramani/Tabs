@@ -413,10 +413,24 @@ private struct CandidateCard: View {
     }
 
     /// The statement lines this candidate was detected from — date, cleaned
-    /// merchant text, and the amount. One monospaced row per charge, or the
-    /// merchant in full with the date and amount below it once stacked.
+    /// merchant text, and the amount. One monospaced row per charge if every
+    /// merchant fits in full, otherwise two, so the evidence is never cut off.
     private var evidenceBox: some View {
-        VStack(alignment: .leading, spacing: isStacked ? 16 : 5) {
+        ViewThatFits(in: .horizontal) {
+            evidenceRows(isStacked: false)
+            evidenceRows(isStacked: true)
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(Color.black.opacity(0.45))
+        )
+        .transition(.opacity)
+    }
+
+    private func evidenceRows(isStacked: Bool) -> some View {
+        VStack(alignment: .leading, spacing: isStacked ? 12 : 5) {
             ForEach(draft.transactions) { transaction in
                 let date = Text(Self.shortDate(transaction.date))
                     .foregroundStyle(Theme.secondary)
@@ -442,13 +456,6 @@ private struct CandidateCard: View {
                 .font(.system(size: evidenceSize, design: .monospaced))
             }
         }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(Color.black.opacity(0.45))
-        )
-        .transition(.opacity)
     }
 
     private static func shortDate(_ date: Date?) -> String {
