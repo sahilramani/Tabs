@@ -138,13 +138,19 @@ final class ScreenTests: XCTestCase {
         app.buttons["Import all 4 statements"].tap()
         XCTAssertTrue(app.navigationBars["Review"].waitForExistence(timeout: 60), "The sample import never finished")
 
-        // Return ends editing. It must not split the name or change it.
-        let name = app.descendants(matching: .any)
-            .matching(NSPredicate(format: "value == 'Netflix'")).firstMatch
+        // Return ends editing. It must not split the name or change it. The
+        // first name on screen, whatever the statements called it: a field
+        // that wraps can be a text view, and the price fields are labeled.
+        let name = app.descendants(matching: .any).matching(NSPredicate(
+            format: "(elementType == %d OR elementType == %d) AND NOT (label BEGINSWITH 'Price')",
+            XCUIElement.ElementType.textField.rawValue, XCUIElement.ElementType.textView.rawValue
+        )).firstMatch
+        XCTAssertTrue(name.waitForExistence(timeout: 5), "No name field in the review")
+        let before = name.value as? String
         name.tap()
         name.typeText("\n")
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "Return left the keyboard up")
-        XCTAssertEqual(name.value as? String, "Netflix")
+        XCTAssertEqual(name.value as? String, before, "Return changed the name")
 
         let save = app.buttons.matching(NSPredicate(format: "label MATCHES 'Save [0-9]+ subscriptions'")).firstMatch
         let count = save.label.filter(\.isNumber)
@@ -196,19 +202,26 @@ final class ScreenTests: XCTestCase {
     /// Screens are left at the end after `capture`, so most targets are above.
     @discardableResult
     private func scrollUp(to element: XCUIElement) -> XCUIElement {
-        scroll(to: element) { app.swipeDown() }
+        scroll(to: element, first: { app.swipeDown() }, then: { app.swipeUp() })
     }
 
     @discardableResult
     private func scrollDown(to element: XCUIElement) -> XCUIElement {
-        scroll(to: element) { app.swipeUp() }
+        scroll(to: element, first: { app.swipeUp() }, then: { app.swipeDown() })
     }
 
-    private func scroll(to element: XCUIElement, swipe: () -> Void) -> XCUIElement {
+    /// Swipes one way, then back the other: at the largest sizes a screen
+    /// can be longer than its capture, leaving a target below, not above.
+    private func scroll(to element: XCUIElement, first: () -> Void, then: () -> Void) -> XCUIElement {
         _ = element.waitForExistence(timeout: 5)
         var swipes = 0
         while !(element.exists && element.isHittable), swipes < 12 {
-            swipe()
+            first()
+            swipes += 1
+        }
+        swipes = 0
+        while !(element.exists && element.isHittable), swipes < 24 {
+            then()
             swipes += 1
         }
         XCTAssertTrue(element.exists && element.isHittable, "\(element) can't be reached at \(walk)")
