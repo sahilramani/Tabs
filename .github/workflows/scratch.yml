@@ -12,8 +12,13 @@ concurrency:
 
 jobs:
   trash:
-    name: Trash on iOS 17.5
-    runs-on: macos-15
+    name: Trash on iOS 17.5 (${{ matrix.runner }})
+    # Whichever is free first: the Intel machines have a queue of their own.
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ macos-15, macos-15-intel ]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
@@ -21,7 +26,9 @@ jobs:
 
       - name: Simulator
         run: |
-          sudo xcode-select -s /Applications/Xcode_26.3.app
+          ls -d /Applications/Xcode_*
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
+          xcodebuild -version; uname -m
           xcrun simctl list runtimes
           for attempt in 1 2 3; do
             xcodebuild -downloadPlatform iOS -buildVersion 17.5 > /tmp/download.txt && break
