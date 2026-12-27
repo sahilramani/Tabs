@@ -28,6 +28,9 @@ heuristics may still change between releases.
   of words, and the questions before deleting a subscription or emptying the
   trash come out of the button that asks. They used to point at the middle of
   the list.
+- A subscription's name and price are edited in a sheet. The alerts they used
+  to open can't wrap a long name, and iOS 27.1 draws the text field in them off
+  center.
 - The site points at the open TestFlight beta instead of an App Store release
   that has not shipped, and no longer advertises iPad support.
 

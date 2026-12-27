@@ -5,8 +5,8 @@
 //  Changes the name and the price of a saved subscription, the two things on
 //  its screen that take typing.
 //
-//  In a sheet, not in an alert. iOS 27.1 and 27.2 draw the text field of an
-//  alert in the wrong size and place, and no version wraps a long name there.
+//  In a sheet, because an alert can't wrap a long name, and iOS 27.1 draws the
+//  text field in one off center.
 //
 //  PRIVACY: edits a record in the local SwiftData store. Nothing else.
 //
