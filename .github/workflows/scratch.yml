@@ -1,13 +1,13 @@
 name: Scratch
 
-# Temporary: runs what the calendar and the way the tests scroll touch. Removed before merging.
+# Temporary: the last fixes at large text sizes, and iPhone Duo. Removed before merging.
 
 on:
   pull_request:
     paths: [ .github/workflows/scratch.yml ]
 
 concurrency:
-  group: scratch-4-${{ github.ref }}
+  group: scratch-5-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -17,12 +17,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: '26.5'
-            ios: '26.5'
-            device: iPhone 17 Pro
-            runner: macos-26
-            xcode: '26.6'
-            tests: testImportAndSave:1 testManualEntry:1 testMakingChanges:1 testScreensCloseWhenDone:1 testPullingASheetPicksNothing:1 testStandardLight:1 testXXXLarge:1 testAccessibilitySize:1 testLargestSize:1
           - name: 'iPhone Duo'
             ios: '27.2'
             device: iPhone Duo
@@ -34,26 +28,25 @@ jobs:
             device: iPhone 18 Pro
             runner: xcode-27
             xcode: '27.3'
-            tests: testImportAndSave:1 testManualEntry:1 testMakingChanges:1 testScreensCloseWhenDone:1 testPullingASheetPicksNothing:1 testStandardLight:1 testXXXLarge:1 testAccessibilitySize:1 testLargestSize:1
-          - name: '18.6'
-            ios: '18.6'
-            device: iPhone SE (3rd generation)
-            runner: macos-15
-            xcode: '26.3'
-            tests: testImportAndSave:1 testManualEntry:1 testMakingChanges:1 testScreensCloseWhenDone:1 testPullingASheetPicksNothing:1 testStandardDark:1 testXXXLarge:1 testAccessibilitySize:1 testLargestSize:1
-          # The smallest screen with the current design.
+            tests: testStandardLight:1 testAccessibilitySize:1 testLargestSize:1
           - name: 'SE 26.5'
             ios: '26.5'
             device: iPhone SE (3rd generation)
             runner: macos-26
             xcode: '26.6'
-            tests: testManualEntry:1 testStandardDark:1 testXXXLarge:1 testAccessibilitySize:1 testLargestSize:1
+            tests: testStandardLight:1 testAccessibilitySize:1 testLargestSize:1
+          - name: '18.6'
+            ios: '18.6'
+            device: iPhone SE (3rd generation)
+            runner: macos-15
+            xcode: '26.3'
+            tests: testAccessibilitySize:1 testLargestSize:1
           - name: '17.5'
             ios: '17.5'
             device: iPhone SE (3rd generation)
             runner: macos-15
             xcode: '26.3'
-            tests: testImportAndSave:1 testManualEntry:1 testMakingChanges:1 testScreensCloseWhenDone:1 testPullingASheetPicksNothing:1 testStandardLight:1 testXXXLarge:1 testAccessibilitySize:1 testLargestSize:1
+            tests: testStandardLight:1 testAccessibilitySize:1 testLargestSize:1
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
     steps:
