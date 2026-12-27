@@ -32,14 +32,15 @@ struct FittingRow<Label: View, Value: View>: View {
     }
 }
 
-/// A full-screen message, such as an empty state, that starts to scroll when
-/// it is taller than the screen.
+/// A message in the middle of the screen, such as an empty state, that starts
+/// to scroll when it is taller than the screen.
 struct ScrollsWhenTall<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
         ViewThatFits(in: .vertical) {
-            content
+            // Held to its own height, or it would shrink until it fits.
+            content.fixedSize(horizontal: false, vertical: true)
             ScrollView { content }
         }
     }

@@ -26,10 +26,13 @@ struct ContentView: View {
     private var subscriptions: [Subscription]
 
     private static let maxListWidth: CGFloat = 600
-    @State private var screenWidth: CGFloat = 0
+    @State private var listWidth: CGFloat = 0
     /// On a wide screen (an unfolded iPhone Duo) the rows keep to a readable
-    /// column, so a name and its price stay together.
-    private var isColumn: Bool { screenWidth > Self.maxListWidth + 40 }
+    /// column, so a name and its price stay together. This is the margin that
+    /// centers it, or nil when the screen isn't wide enough to need one.
+    private var columnMargin: CGFloat? {
+        listWidth > Self.maxListWidth + 40 ? (listWidth - Self.maxListWidth) / 2 : nil
+    }
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -127,10 +130,11 @@ struct ContentView: View {
                 subscriptionList
                 if isScanning { scanningOverlay }
             }
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                addBar
-                    .opacity(isScanning ? 0 : 1)
-            }
+            .modifier(AddButtonBar(isHidden: isScanning, isOverList: !subscriptions.isEmpty) {
+                addButton
+                    .padding(.trailing, 20)
+                    .padding(.bottom, 30)
+            })
             // Folders and PDFs can also be dragged in from Finder (Catalyst)
             // or another app (iPad). Decoded via NSItemProvider's file-url
             // representation — the typed `dropDestination(for: URL.self)`
@@ -147,9 +151,17 @@ struct ContentView: View {
                 return true
             }
             .navigationTitle("Tabs")
-            // The large title sits at the screen's edge, away from the column.
-            .navigationBarTitleDisplayMode(isColumn ? .inline : .large)
+            .navigationBarTitleDisplayMode(columnMargin == nil ? .large : .inline)
             .toolbar {
+                // Over a column, the system would leave either kind of title
+                // at the screen's edge, far from the rows. This centers it.
+                if columnMargin != nil {
+                    ToolbarItem(placement: .principal) {
+                        Text("Tabs")
+                            .font(.headline)
+                            .accessibilityAddTraits(.isHeader)
+                    }
+                }
                 if !trashedSubscriptions.isEmpty {
                     ToolbarItem(placement: .topBarLeading) {
                         NavigationLink {
@@ -297,28 +309,6 @@ struct ContentView: View {
 
     // MARK: - Floating add button
 
-    /// Holds the add button clear of the list's last row, and fades rows out
-    /// on their way under it so it never covers half a price.
-    private var addBar: some View {
-        addButton
-            .padding(.trailing, 20)
-            .padding(.top, 24)
-            .padding(.bottom, 30)
-            .frame(maxWidth: .infinity, alignment: .trailing)
-            .background {
-                if !subscriptions.isEmpty {
-                    let background = Color(uiColor: .systemGroupedBackground)
-                    LinearGradient(
-                        colors: [background.opacity(0), background],
-                        startPoint: .top, endPoint: .center
-                    )
-                    .ignoresSafeArea()
-                    // Rows beside the button stay tappable.
-                    .allowsHitTesting(false)
-                }
-            }
-    }
-
     /// The 60 pt circular entry point to the import sheet — Liquid Glass on
     /// iOS 26, a plain accent circle earlier.
     private var addButton: some View {
@@ -426,16 +416,12 @@ struct ContentView: View {
                 }
             }
             .listStyle(.insetGrouped)
-            .contentMargins(
-                .horizontal,
-                isColumn ? (screenWidth - Self.maxListWidth) / 2 : nil,
-                for: .scrollContent
-            )
+            .contentMargins(.horizontal, columnMargin, for: .scrollContent)
             // Content margins count from the screen's edge, so the width has
             // to include the toolbar column an unfolded iPhone Duo reserves.
             .onGeometryChange(for: CGFloat.self) {
                 $0.size.width + $0.safeAreaInsets.leading + $0.safeAreaInsets.trailing
-            } action: { screenWidth = $0 }
+            } action: { listWidth = $0 }
         }
     }
 
@@ -612,58 +598,9 @@ struct ContentView: View {
     // MARK: - Loading state
 
     private var scanningOverlay: some View {
-        let isLarge = dynamicTypeSize.isAccessibilitySize
-        return ZStack {
+        ZStack {
             Color.black.opacity(0.28).ignoresSafeArea()
-            VStack(spacing: Theme.Space.l) {
-                VStack(spacing: Theme.Space.l) {
-                    ProgressView()
-                        .controlSize(.large)
-                        .tint(Theme.accent)
-
-                    Text(scanStatusText.isEmpty ? "Reading your statement privately…" : scanStatusText)
-                        .font(.tabsSubhead)
-                        .foregroundStyle(Theme.label)
-                        .multilineTextAlignment(.center)
-
-                    // Thin indeterminate accent track.
-                    ProgressView()
-                        .progressViewStyle(.linear)
-                        .tint(Theme.accent)
-                        .frame(height: 4)
-
-                    // Rotating, reassuring step caption. The largest text
-                    // needs its room for the Cancel button.
-                    if !isLarge {
-                        Text(scanStep)
-                            .font(.caption2)
-                            .foregroundStyle(Theme.secondary)
-                            .multilineTextAlignment(.center)
-                            .transition(.opacity)
-                            .id(scanStep)
-                    }
-
-                    Label("Nothing is uploaded", systemImage: "lock.fill")
-                        .font(.caption2)
-                        .foregroundStyle(Theme.accent)
-                }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Scanning statement on device")
-                .accessibilityAddTraits(.updatesFrequently)
-
-                Button("Cancel") { scanTask?.cancel() }
-                    .font(.subheadline.weight(.medium))
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                    .tint(Theme.secondary)
-                    .padding(.top, Theme.Space.xs)
-            }
-            .padding(Theme.Space.xxl)
-            .frame(maxWidth: isLarge ? .infinity : 256)
-            .tabsGlass(26)
-            // Soft enough to read as elevation in light mode, not a blot.
-            .shadow(color: .black.opacity(0.3), radius: 24, y: 6)
-            .padding(.horizontal, Theme.Space.xl)
+            ScrollsWhenTall { scanningCard }
         }
         .transition(.opacity)
         // Cycle the step caption while scanning.
@@ -682,6 +619,59 @@ struct ContentView: View {
                 try? await Task.sleep(for: .seconds(1.1))
             }
         }
+    }
+
+    private var scanningCard: some View {
+        let isLarge = dynamicTypeSize.isAccessibilitySize
+        return VStack(spacing: Theme.Space.l) {
+            VStack(spacing: Theme.Space.l) {
+                ProgressView()
+                    .controlSize(.large)
+                    .tint(Theme.accent)
+
+                Text(scanStatusText.isEmpty ? "Reading your statement privately…" : scanStatusText)
+                    .font(.tabsSubhead)
+                    .foregroundStyle(Theme.label)
+                    .multilineTextAlignment(.center)
+
+                // Thin indeterminate accent track.
+                ProgressView()
+                    .progressViewStyle(.linear)
+                    .tint(Theme.accent)
+                    .frame(height: 4)
+
+                // Rotating, reassuring step caption. The largest text
+                // needs its room for the Cancel button.
+                if !isLarge {
+                    Text(scanStep)
+                        .font(.caption2)
+                        .foregroundStyle(Theme.secondary)
+                        .multilineTextAlignment(.center)
+                        .transition(.opacity)
+                        .id(scanStep)
+                }
+
+                Label("Nothing is uploaded", systemImage: "lock.fill")
+                    .font(.caption2)
+                    .foregroundStyle(Theme.accent)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Scanning statement on device")
+            .accessibilityAddTraits(.updatesFrequently)
+
+            Button("Cancel") { scanTask?.cancel() }
+                .font(.subheadline.weight(.medium))
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .tint(Theme.secondary)
+                .padding(.top, Theme.Space.xs)
+        }
+        .padding(Theme.Space.xxl)
+        .frame(maxWidth: isLarge ? .infinity : 256)
+        .tabsGlass(26)
+        // Soft enough to read as elevation in light mode, not a blot.
+        .shadow(color: .black.opacity(0.3), radius: 24, y: 6)
+        .padding(.horizontal, Theme.Space.xl)
     }
 
     // MARK: - Import handlers
@@ -837,6 +827,55 @@ struct ContentView: View {
         ]
     }
     #endif
+}
+
+/// Hosts the floating add button as a bottom bar, so rows fade out on their
+/// way under it and the last one scrolls clear. iOS 26 has a bar for this;
+/// earlier it is an inset that fades to the list's background. Either way,
+/// touches beside the button reach the list.
+private struct AddButtonBar<AddButton: View>: ViewModifier {
+    let isHidden: Bool
+    let isOverList: Bool
+    @ViewBuilder let button: AddButton
+
+    func body(content: Content) -> some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26, *) {
+            content
+                .safeAreaBar(edge: .bottom) { bar.opacity(isHidden ? 0 : 1) }
+                .scrollEdgeEffectStyle(.soft, for: .bottom)
+        } else {
+            fallback(content: content)
+        }
+        #else
+        fallback(content: content)
+        #endif
+    }
+
+    private var bar: some View {
+        HStack {
+            Spacer(minLength: 0)
+            button
+        }
+    }
+
+    private func fallback(content: Content) -> some View {
+        content.safeAreaInset(edge: .bottom, spacing: 0) {
+            bar
+                .background {
+                    if isOverList {
+                        let background = Color(uiColor: .systemGroupedBackground)
+                        LinearGradient(
+                            colors: [background.opacity(0), background],
+                            startPoint: .top, endPoint: .center
+                        )
+                        .ignoresSafeArea(edges: .bottom)
+                        .allowsHitTesting(false)
+                    }
+                }
+                .opacity(isHidden ? 0 : 1)
+        }
+    }
 }
 
 /// The floating add button's chrome: Liquid Glass on iOS 26, a plain accent
