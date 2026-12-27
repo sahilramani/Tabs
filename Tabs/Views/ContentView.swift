@@ -625,7 +625,12 @@ struct ContentView: View {
     private var scanningOverlay: some View {
         ZStack {
             Color.black.opacity(0.28).ignoresSafeArea()
-            ScrollsWhenTall { scanningCard }
+            // Only the largest text makes the card taller than a small screen.
+            if dynamicTypeSize.isAccessibilitySize {
+                ScrollsWhenTall { scanningCard }
+            } else {
+                scanningCard
+            }
         }
         .transition(.opacity)
         // Cycle the step caption while scanning.

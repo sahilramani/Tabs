@@ -32,16 +32,22 @@ struct FittingRow<Label: View, Value: View>: View {
     }
 }
 
-/// A message in the middle of the screen, such as an empty state, that starts
-/// to scroll when it is taller than the screen.
+/// A message in the middle of the screen, such as an empty state, that scrolls
+/// when it is taller than the screen.
+///
+/// It is a scroll view at any height. Switching to one only when needed can
+/// hang the app: scrolling collapses the large title, the message then fits,
+/// the title comes back, and it no longer fits.
 struct ScrollsWhenTall<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
-        ViewThatFits(in: .vertical) {
-            // Held to its own height, or it would shrink until it fits.
-            content.fixedSize(horizontal: false, vertical: true)
-            ScrollView { content }
+        GeometryReader { screen in
+            ScrollView {
+                content
+                    .frame(maxWidth: .infinity, minHeight: screen.size.height)
+            }
+            .scrollBounceBehavior(.basedOnSize)
         }
     }
 }

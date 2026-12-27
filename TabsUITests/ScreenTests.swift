@@ -128,6 +128,19 @@ final class ScreenTests: XCTestCase {
         XCTAssertEqual(faults, [])
     }
 
+    /// Each size makes the empty message a different height, and at some of
+    /// them it only just outgrows the screen. Scrolling there once hung Tabs.
+    func testEmptyHomeScrollsAtLargeSizes() {
+        let sizes = ["XXL", "XXXL"] + ["M", "L", "XL", "XXL", "XXXL"].map { "Accessibility\($0)" }
+        for size in sizes {
+            walk = size
+            launch(category: "UICTContentSizeCategory\(size)")
+            app.swipeUp()
+            app.swipeDown()
+            XCTAssertTrue(app.buttons["Settings and about"].isHittable, "The empty home screen is stuck at \(size)")
+        }
+    }
+
     // MARK: - Main flow
 
     func testImportEditAndSave() {
@@ -182,7 +195,11 @@ final class ScreenTests: XCTestCase {
 
     /// Starts from an empty in-memory store, so walks can't affect each other.
     private func launch(_ size: TextSize, _ arguments: String...) {
-        app.launchArguments = ["--in-memory", "-UIPreferredContentSizeCategoryName", size.rawValue] + arguments
+        launch(category: size.rawValue, arguments)
+    }
+
+    private func launch(category: String, _ arguments: [String] = []) {
+        app.launchArguments = ["--in-memory", "-UIPreferredContentSizeCategoryName", category] + arguments
         app.launch()
         XCTAssertTrue(app.navigationBars.firstMatch.waitForExistence(timeout: 60), "Tabs didn't launch at \(walk)")
     }
@@ -268,7 +285,9 @@ final class ScreenTests: XCTestCase {
     /// has only scrolled partly out of view.
     private func reportClippedText(on screen: String) {
         try? app.performAccessibilityAudit(for: .textClipped) { issue in
-            print("AUDIT \(self.walk) \(screen): \(issue.compactDescription) \"\(issue.element?.label ?? "")\"")
+            // A text field's own text is its value.
+            let text = issue.element.map { $0.label.isEmpty ? "\($0.value ?? "")" : $0.label } ?? ""
+            print("AUDIT \(self.walk) \(screen): \(issue.compactDescription) \"\(text)\"")
             return true
         }
     }
