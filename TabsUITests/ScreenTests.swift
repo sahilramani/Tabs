@@ -102,7 +102,8 @@ final class ScreenTests: XCTestCase {
         capture("home")
         scrollUp(to: row("Netflix")).tap()
         capture("detail")
-        app.buttons["Edit"].tap()
+        // On iPhone Duo, it scrolls away with the top of the screen.
+        scrollUp(to: app.buttons["Edit"]).tap()
         XCTAssertTrue(fieldWithCursor.waitForExistence(timeout: 10), "Edit doesn't start with the name at \(walk)")
         capture("edit")
         app.buttons["Cancel"].firstMatch.tap()
