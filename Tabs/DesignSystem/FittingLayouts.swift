@@ -55,30 +55,55 @@ struct ScrollsWhenTall<Content: View>: View {
 extension View {
     /// Holds a list to a readable column in the middle of a wide screen, such
     /// as an unfolded iPhone Duo, so a label and its value stay together.
-    /// `isActive` tells the caller whether the screen is that wide.
-    func readableColumn(isActive: Binding<Bool> = .constant(false)) -> some View {
-        modifier(ReadableColumn(isActive: isActive))
+    func readableColumn() -> some View {
+        modifier(ReadableColumn(title: nil, titleMode: .inline))
+    }
+
+    /// Also moves the title above the column. The system would leave it at the
+    /// edge of a wide screen, far from the rows.
+    func readableColumn(
+        title: LocalizedStringKey,
+        titleMode: NavigationBarItem.TitleDisplayMode = .inline
+    ) -> some View {
+        modifier(ReadableColumn(title: title, titleMode: titleMode))
+            .navigationTitle(title)
     }
 }
 
 private struct ReadableColumn: ViewModifier {
-    private static let maxWidth: CGFloat = 600
-
-    @Binding var isActive: Bool
+    let title: LocalizedStringKey?
+    let titleMode: NavigationBarItem.TitleDisplayMode
     /// What centers the column, or nil while the screen isn't wide.
-    @State private var margin: CGFloat?
+    @State private var margins: EdgeInsets?
 
     func body(content: Content) -> some View {
         content
-            .contentMargins(.horizontal, margin, for: .scrollContent)
-            // Content margins count from the screen's edge, so the width has
-            // to include the toolbar column an unfolded iPhone Duo reserves.
-            .onGeometryChange(for: CGFloat.self) {
-                $0.size.width + $0.safeAreaInsets.leading + $0.safeAreaInsets.trailing
-            } action: { width in
-                let isWide = width > Self.maxWidth + 40
-                margin = isWide ? (width - Self.maxWidth) / 2 : nil
-                isActive = isWide
+            .contentMargins(.leading, margins?.leading, for: .scrollContent)
+            .contentMargins(.trailing, margins?.trailing, for: .scrollContent)
+            // Content margins count from the screen's edge, so they have to
+            // include the bar on the side of an unfolded iPhone Duo.
+            .onGeometryChange(for: EdgeInsets?.self) { screen in
+                let columnWidth: CGFloat = 600
+                let margin = (screen.size.width - columnWidth) / 2
+                guard margin > 20 else { return nil }
+                return EdgeInsets(
+                    top: 0,
+                    leading: screen.safeAreaInsets.leading + margin,
+                    bottom: 0,
+                    trailing: screen.safeAreaInsets.trailing + margin
+                )
+            } action: {
+                margins = $0
+            }
+            .navigationBarTitleDisplayMode(margins == nil ? titleMode : .inline)
+            .toolbar {
+                if let title, margins != nil {
+                    ToolbarItem(placement: .principal) {
+                        Text(title)
+                            .font(.headline)
+                            .accessibilityAddTraits(.isHeader)
+                    }
+                }
             }
     }
 }

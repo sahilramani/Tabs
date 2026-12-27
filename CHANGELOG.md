@@ -24,6 +24,8 @@ heuristics may still change between releases.
   on the newest iOS each has instead of the first simulator listed.
 - Rows on the home screen fade out under the add button, which used to sit on
   top of whichever price was there.
+- From iOS 26 on, sheets are closed and saved with the system's symbols instead
+  of words.
 - The site points at the open TestFlight beta instead of an App Store release
   that has not shipped, and no longer advertises iPad support.
 
@@ -48,8 +50,9 @@ heuristics may still change between releases.
 - A store that can't be opened is set aside instead of deleted, and Tabs says
   so. It used to remove the database and start empty without a word.
 - iPhone Duo: the review screen's chips wrap instead of running off the card
-  when folded, the import sheet's captions wrap, and every list keeps to a
-  readable width when unfolded.
+  when folded, the import sheet's captions wrap, and the buttons that close or
+  save a sheet no longer scroll away with its title. Unfolded, every list keeps
+  to a readable width, with its title above it.
 - Every screen survives accessibility text sizes. Names were cut down to a
   letter, prices clipped, buttons truncated, and the ALPHA badge read "ALP...".
   Text now scales with the user's setting throughout, a name wraps in full

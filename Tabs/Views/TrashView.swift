@@ -60,11 +60,9 @@ struct TrashView: View {
                     }
                 }
                 .listStyle(.insetGrouped)
-                .readableColumn()
             }
         }
-        .navigationTitle("Trash")
-        .navigationBarTitleDisplayMode(.inline)
+        .readableColumn(title: "Trash")
         .toolbar {
             if !sortedTrashed.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {

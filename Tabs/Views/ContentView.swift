@@ -25,9 +25,6 @@ struct ContentView: View {
     @Query(sort: \Subscription.renewalDate, order: .forward)
     private var subscriptions: [Subscription]
 
-    /// Whether the screen is wide enough that the list is held to a column.
-    @State private var isColumn = false
-
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     /// The on-device scanner. Stateless, so a single shared instance is fine.
@@ -135,7 +132,7 @@ struct ContentView: View {
                 subscriptionList
                 if isScanning { scanningOverlay }
             }
-            .readableColumn(isActive: $isColumn)
+            .readableColumn(title: "Tabs", titleMode: .large)
             .modifier(AddButtonBar(
                 // The import sheet is glass, so the button would show through.
                 isHidden: isScanning || isShowingImportSheet,
@@ -164,18 +161,7 @@ struct ContentView: View {
                 }
                 return true
             }
-            .navigationTitle("Tabs")
-            .navigationBarTitleDisplayMode(isColumn ? .inline : .large)
             .toolbar {
-                // Over a column, the system would leave either kind of title
-                // at the screen's edge, far from the rows. This centers it.
-                if isColumn {
-                    ToolbarItem(placement: .principal) {
-                        Text("Tabs")
-                            .font(.headline)
-                            .accessibilityAddTraits(.isHeader)
-                    }
-                }
                 if !trashedSubscriptions.isEmpty {
                     ToolbarItem(placement: .topBarLeading) {
                         NavigationLink {
