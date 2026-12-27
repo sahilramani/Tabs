@@ -440,7 +440,9 @@ final class ScreenTests: XCTestCase {
         XCTAssertTrue(hasText(), "Typing \(text) left \(field.value ?? "nothing")")
     }
 
-    /// Replaces the text in the alert on screen and saves it.
+    /// Replaces the text in the alert on screen and saves it. The alert moves
+    /// when the keyboard changes its height, and a tap that misses the button
+    /// is made again, as a person would.
     private func save(_ text: String) {
         let field = app.alerts.textFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5), "Nowhere to type \(text)")
@@ -448,7 +450,13 @@ final class ScreenTests: XCTestCase {
         field.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
         let old = field.value as? String ?? ""
         field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count) + text)
-        app.alerts.buttons["Save"].tap()
+        let save = app.alerts.buttons["Save"]
+        save.tap()
+        if !field.waitForNonExistence(timeout: 5) {
+            print("\(walk): the first tap on Save did nothing")
+            save.tap()
+        }
+        XCTAssertTrue(field.waitForNonExistence(timeout: 5), "Save doesn't close the alert")
     }
 
     private func row(_ name: String) -> XCUIElement { element("\(name), ") }
