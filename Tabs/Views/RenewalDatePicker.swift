@@ -13,6 +13,7 @@ struct RenewalDatePicker: View {
     @Binding var date: Date
 
     var body: some View {
+        let label = Text("Next renewal")
         // The picker's own label stays beside the date at every text size on
         // iOS 17, and in forms on iOS 18. The largest leaves it no width.
         ViewThatFits(in: .horizontal) {
@@ -30,11 +31,6 @@ struct RenewalDatePicker: View {
             }
             .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
         }
-    }
-
-    private var label: some View {
-        Text("Next renewal")
-            .accessibilityHidden(true)
     }
 
     private var picker: some View {
