@@ -144,6 +144,13 @@ final class StatementRowsTests: XCTestCase {
         }
     }
 
+    func testFewTextsDoNotMakeAnAngle() {
+        // Where Vision puts the corners of a short text is a little off.
+        var amount = text("$2.99", x: 380, y: 102)
+        amount.slope = 0.06
+        assertEqual(charges([text("iCloud+", x: 20, y: 100), amount]), [("iCloud+ $2.99", nil)])
+    }
+
     // MARK: - No charges
 
     func testPictureWithoutChargesHasNone() {

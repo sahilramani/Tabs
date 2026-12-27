@@ -18,7 +18,8 @@ struct BrandRule: Hashable {
 
     /// Lowercased substrings that, if present in a line, indicate this brand.
     /// Multiple aliases handle how merchants appear on statements
-    /// (e.g. "amazon prime", "amzn prime").
+    /// (e.g. "amazon prime", "amzn prime"), and where text recognition likes to
+    /// see a space ("1 password").
     let aliases: [String]
 
     init(_ displayName: String, aliases: [String]? = nil) {
@@ -131,7 +132,7 @@ struct SubscriptionKeywordCatalog {
         BrandRule("Hulu"),
         BrandRule("Disney+", aliases: ["disney+", "disney plus", "disneyplus"]),
         BrandRule("HBO Max", aliases: ["hbo max", "hbomax", "max.com"]),
-        BrandRule("YouTube Premium", aliases: ["youtube premium", "youtubepremium", "google youtube"]),
+        BrandRule("YouTube Premium", aliases: ["youtube premium", "youtubepremium", "you tube premium", "google youtube"]),
         BrandRule("Paramount+", aliases: ["paramount+", "paramount plus", "paramountplus"]),
         BrandRule("Peacock"),
         // Marketplace purchases ("AMAZON MKTPLACE PMTS") are dropped by
@@ -232,7 +233,7 @@ struct SubscriptionKeywordCatalog {
         BrandRule("Sentry", aliases: ["sentry.io"]),
 
         // Password & security
-        BrandRule("1Password", aliases: ["1password", "1pass"]),
+        BrandRule("1Password", aliases: ["1password", "1 password", "1pass"]),
         BrandRule("LastPass", aliases: ["lastpass"]),
         BrandRule("Bitwarden", aliases: ["bitwarden"]),
         BrandRule("NordVPN", aliases: ["nordvpn", "nord vpn"]),

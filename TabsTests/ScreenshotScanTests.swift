@@ -86,8 +86,9 @@ final class ScreenshotScanTests: XCTestCase {
         ])
     }
 
-    /// Vision reads the i as an inverted exclamation mark at some sizes.
-    func testNameThatStartsWithASmallLetter() async throws {
+    /// Cut out of a screenshot, for example. Where Vision puts the corners of
+    /// two short texts makes them look tilted at some sizes.
+    func testPictureOfOneCharge() async throws {
         for size in [15, 16, 17] as [CGFloat] {
             for (ink, paper) in [(UIColor.black, UIColor.white), (.white, .black)] {
                 let frame = CGRect(x: 0, y: 0, width: 402, height: 300)

@@ -247,8 +247,8 @@ private extension PositionedText {
         let right = 1 - (observation.topRight.y + observation.bottomRight.y) / 2
         let width = observation.topRight.x - observation.topLeft.x
         self.init(
-            // The first letter of "iCloud+" and "iTunes" can come out as this.
-            text: text.replacingOccurrences(of: "¡", with: "i"),
+            // How Vision mostly reads the first letter of "iCloud+".
+            text: text.replacingOccurrences(of: "i?¡", with: "i", options: .regularExpression),
             x: observation.boundingBox.midX,
             y: (left + right) / 2,
             width: width,

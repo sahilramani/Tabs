@@ -64,9 +64,11 @@ struct TabsApp: App {
             // (used for App Store screenshots and UI tests). Never runs in
             // Release; never touches a store that already has data.
             .onAppear(perform: seedDemoDataIfRequested)
-            // UI tests ask for dark mode this way, because xcodebuild ignores
-            // the switch that tests have for it.
-            .preferredColorScheme(CommandLine.arguments.contains("--dark") ? .dark : nil)
+            // UI tests ask for light or dark mode this way, because xcodebuild
+            // ignores the switch that tests have for it.
+            .preferredColorScheme(
+                CommandLine.arguments.contains("--dark") ? .dark : CommandLine.arguments.contains("--light") ? .light : nil
+            )
             #endif
             .alert(
                 storeIssue?.title ?? "",

@@ -212,6 +212,12 @@ final class RecurringChargeDetectorTests: XCTestCase {
         XCTAssertEqual(detector.catalog.matchedBrand(in: "PAYPAL *NETFLIX 15.49")?.displayName, "Netflix")
     }
 
+    func testKnownBrandWithASpaceThatIsNotThere() {
+        // Text recognition puts one between a digit and a letter, for example.
+        XCTAssertEqual(detector.merchantName(in: "1 PASSWORD.COM"), "1Password")
+        XCTAssertEqual(detector.merchantName(in: "You Tube Premium"), "YouTube Premium")
+    }
+
     // MARK: - friendlyName(from:) / key(for:)
 
     func testFriendlyNameStripsNoiseTokensAndTitleCases() {

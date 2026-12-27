@@ -54,6 +54,8 @@ final class ScreenTests: XCTestCase {
 
     /// Here, so that a walk which stops halfway still reports what it saw.
     override func tearDown() async throws {
+        // Stopping at a failure here never returns.
+        continueAfterFailure = true
         if let testRun, testRun.totalFailureCount > 0, app.state == .runningForeground {
             let attachment = XCTAttachment(screenshot: display.screenshot(), quality: .medium)
             attachment.name = "\(walk)-failed"
@@ -381,7 +383,7 @@ final class ScreenTests: XCTestCase {
 
     private func launch(category: String, _ arguments: [String] = []) {
         app.launchArguments = ["--in-memory", "-UIPreferredContentSizeCategoryName", category] + arguments
-        if isDark { app.launchArguments.append("--dark") }
+        app.launchArguments.append(isDark ? "--dark" : "--light")
         app.launch()
         XCTAssertTrue(app.navigationBars.firstMatch.waitForExistence(timeout: 60), "Tabs didn't launch at \(walk)")
     }

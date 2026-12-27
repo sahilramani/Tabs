@@ -141,9 +141,12 @@ struct StatementRows {
     }
 
     /// Turns a photo that was taken at an angle, so that the ends of a line are
-    /// level again. Short texts are too coarse to tell the angle from.
+    /// level again. Vision is a little off for each text, more so for a short
+    /// one, so half of them have to lean the same way.
     private static func leveled(_ texts: [PositionedText]) -> [PositionedText] {
-        guard let slope = median(texts.filter { $0.width > 0.1 }.map(\.slope)) else { return texts }
+        let slopes = texts.filter { $0.width > 0.1 }.map(\.slope).sorted()
+        let half = slopes.dropFirst(slopes.count / 4).dropLast(slopes.count / 4)
+        guard let slope = median(slopes), let low = half.first, let high = half.last, low * high > 0 else { return texts }
         return texts.map { text in
             var text = text
             text.y -= slope * text.x
