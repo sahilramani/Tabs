@@ -36,8 +36,28 @@ struct TabsApp: App {
         _storeIssue = State(initialValue: store.issue)
     }
 
+    /// True when the unit tests host the app. Then it does no launch work at
+    /// all: a launch refresh of reminders raced the tests' own refreshes.
+    private static var isHostingUnitTests: Bool {
+        #if DEBUG
+        ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+        #else
+        false
+        #endif
+    }
+
     var body: some Scene {
         WindowGroup {
+            if Self.isHostingUnitTests {
+                Color.clear
+            } else {
+                mainWindow
+            }
+        }
+        .modelContainer(modelContainer)
+    }
+
+    private var mainWindow: some View {
             ContentView()
                 #if DEBUG
                 // Populate a demo dataset when launched with `--seed-demo`
@@ -54,8 +74,6 @@ struct TabsApp: App {
                 } message: { issue in
                     Text(issue.message)
                 }
-        }
-        .modelContainer(modelContainer)
     }
 
     #if DEBUG
