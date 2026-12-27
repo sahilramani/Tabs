@@ -125,8 +125,7 @@ final class ScreenTests: XCTestCase {
         app.buttons["Add subscriptions"].tap()
         scrollDown(to: element("Try sample statements")).tap()
         capture("samples")
-        app.buttons["Import all 4 statements"].tap()
-        XCTAssertTrue(app.navigationBars["Review"].waitForExistence(timeout: 60), "The sample import never finished")
+        importSamples()
         capture("review")
         scrollUp(to: app.buttons["View detected charges"].firstMatch).tap()
         capture("evidence")
@@ -162,8 +161,7 @@ final class ScreenTests: XCTestCase {
         launch(.standard)
         app.buttons["Add subscriptions"].firstMatch.tap()
         element("Try sample statements").tap()
-        app.buttons["Import all 4 statements"].tap()
-        XCTAssertTrue(app.navigationBars["Review"].waitForExistence(timeout: 60), "The sample import never finished")
+        importSamples()
 
         // Return ends editing. It must not split the name or change it. The
         // first name on screen, whatever the statements called it: a field
@@ -224,6 +222,15 @@ final class ScreenTests: XCTestCase {
     }
 
     private func row(_ name: String) -> XCUIElement { element("\(name), ") }
+
+    /// From the sample statements sheet to the review of what they contain.
+    private func importSamples() {
+        app.buttons["Import all 4 statements"].tap()
+        XCTAssertTrue(
+            app.navigationBars["Review"].waitForExistence(timeout: 60),
+            "The sample import never finished. On screen: \(app.debugDescription)"
+        )
+    }
 
     private func goBack() {
         let back = app.buttons["BackButton"].firstMatch
