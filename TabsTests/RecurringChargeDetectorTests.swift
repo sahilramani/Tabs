@@ -163,6 +163,32 @@ final class RecurringChargeDetectorTests: XCTestCase {
         XCTAssertEqual(draft.transactions.map(\.date), [date(2026, 12, 18), date(2026, 11, 18)])
     }
 
+    func testMerchantMisreadByOneLetterIsTheSame() {
+        let drafts = detector.drafts(from: """
+        10/05/26 PLANET FUNR $24.99
+        11/05/26 PLANET FUN $24.99
+        12/05/26 PLANET FUN $24.99
+        """)
+        XCTAssertEqual(drafts.map(\.name), ["Planet Fun"])
+        XCTAssertEqual(drafts.first?.transactionCount, 3)
+
+        let isSame = RecurringChargeDetector.isSameMerchant
+        for misread in ["planetfun", "planetfunr", "p1anetfun", "planetfu", "lanetfun"] {
+            XCTAssertTrue(isSame("planetfun", misread), misread)
+            XCTAssertTrue(isSame(misread, "planetfun"), misread)
+        }
+        for (one, other) in [("spotify", "shopify"), ("hulu", "hula"), ("shelloil", "shellgas"), ("netflix", "netflixes")] {
+            XCTAssertFalse(isSame(one, other), one)
+        }
+    }
+
+    func testKnownBrandsAreNotMixedUp() {
+        let keys = Set(SubscriptionKeywordCatalog.defaultRules.map { RecurringChargeDetector.key(for: $0.displayName) })
+        for key in keys {
+            XCTAssertEqual(keys.filter { RecurringChargeDetector.isSameMerchant($0, key) }, [key])
+        }
+    }
+
     // MARK: - merchantName(in:) / merchantDescription(from:)
 
     func testWrittenDatesAreNotPartOfTheMerchant() {

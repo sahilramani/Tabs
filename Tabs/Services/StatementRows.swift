@@ -105,13 +105,16 @@ struct StatementRows {
     }
 
     private func rows(of texts: [PositionedText]) -> [Row] {
+        let lines = Self.lines(of: texts)
+        // Of a typical line, because the letters of a word decide how high the
+        // box around it is.
+        let height = Self.median(lines.map(\.height)) ?? 0
         var rows: [Row] = []
-        for line in Self.lines(of: texts) {
+        for line in lines {
             var block = 0
             if let above = rows.last {
                 let gap = (line.y - line.height / 2) - (above.line.y + above.line.height / 2)
-                let isClose = gap < 0.8 * min(line.height, above.line.height)
-                block = isClose ? above.block : above.block + 1
+                block = gap < 0.6 * height ? above.block : above.block + 1
             }
             var words = RecurringChargeDetector.withoutMoney(line.text)
             let match = RecurringChargeDetector.dateMatch(in: words)
@@ -140,13 +143,15 @@ struct StatementRows {
     /// Turns a photo that was taken at an angle, so that the ends of a line are
     /// level again. Short texts are too coarse to tell the angle from.
     private static func leveled(_ texts: [PositionedText]) -> [PositionedText] {
-        let slopes = texts.filter { $0.width > 0.1 }.map(\.slope).sorted()
-        guard !slopes.isEmpty else { return texts }
-        let slope = slopes[slopes.count / 2]
+        guard let slope = median(texts.filter { $0.width > 0.1 }.map(\.slope)) else { return texts }
         return texts.map { text in
             var text = text
             text.y -= slope * text.x
             return text
         }
+    }
+
+    private static func median(_ values: [CGFloat]) -> CGFloat? {
+        values.isEmpty ? nil : values.sorted()[values.count / 2]
     }
 }

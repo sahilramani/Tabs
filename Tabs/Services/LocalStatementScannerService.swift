@@ -164,6 +164,7 @@ final class LocalStatementScannerService {
 
         let pdfURLs = urls.flatMap(Self.expandToPDFs)
         guard !pdfURLs.isEmpty else { throw StatementScanError.noPDFs }
+        await onProgress?(0, pdfURLs.count)
 
         // Extract every PDF concurrently — a folder of monthly statements
         // is the common case and extraction is CPU-bound per file — then
@@ -246,7 +247,8 @@ private extension PositionedText {
         let right = 1 - (observation.topRight.y + observation.bottomRight.y) / 2
         let width = observation.topRight.x - observation.topLeft.x
         self.init(
-            text: text,
+            // The first letter of "iCloud+" and "iTunes" can come out as this.
+            text: text.replacingOccurrences(of: "¡", with: "i"),
             x: observation.boundingBox.midX,
             y: (left + right) / 2,
             width: width,

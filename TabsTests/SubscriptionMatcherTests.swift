@@ -81,6 +81,11 @@ final class SubscriptionMatcherTests: XCTestCase {
         XCTAssertIdentical(match([draft("Netflix", "15.49")], [renamed])[0], renamed)
     }
 
+    func testMisreadNameMatches() {
+        let gym = saved("Planet Fitness", "24.99")
+        XCTAssertIdentical(match([draft("Planet Fitnessr", "24.99")], [gym])[0], gym)
+    }
+
     func testActiveSubscriptionMatchesBeforeACancelledOne() {
         let old = saved("Netflix", "15.49", cancelledAt: date(2026, 1, 5)), current = saved("Netflix", "15.49")
         XCTAssertIdentical(match([draft("Netflix", "15.49")], [old, current])[0], current)

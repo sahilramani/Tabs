@@ -23,7 +23,11 @@ final class ScreenshotScanTests: XCTestCase {
     /// "12/18 netflix 15.49" for each charge in a picture, from the top.
     /// Without the year, because most of the pictures don't show one.
     private func charges(in name: String) async throws -> [String] {
-        try await scanner.charges(in: picture(name)).compactMap { line in
+        try await charges(in: picture(name))
+    }
+
+    private func charges(in image: Data) async throws -> [String] {
+        try await scanner.charges(in: image).compactMap { line in
             // A credit isn't a charge.
             guard let amount = RecurringChargeDetector.chargeAmount(in: line.text, min: 0, max: 10_000) else { return nil }
             let merchant = RecurringChargeDetector().merchantName(in: line.text) ?? "nobody"
@@ -80,6 +84,25 @@ final class ScreenshotScanTests: XCTestCase {
             "12/11 ubertriphelpuber 23.4", "12/13 hulu 18.99", "12/14 spotify 11.99", "12/17 traderjoe 52.08",
             "12/18 netflix 15.49",
         ])
+    }
+
+    /// Vision reads the i as an inverted exclamation mark at some sizes.
+    func testNameThatStartsWithASmallLetter() async throws {
+        for size in [15, 16, 17] as [CGFloat] {
+            for (ink, paper) in [(UIColor.black, UIColor.white), (.white, .black)] {
+                let frame = CGRect(x: 0, y: 0, width: 402, height: 300)
+                let picture = UIGraphicsImageRenderer(bounds: frame).pngData { context in
+                    paper.setFill()
+                    context.fill(frame)
+                    let font = UIFont.systemFont(ofSize: size, weight: .medium)
+                    for (text, x) in [("iCloud+", 24), ("$2.99", 330)] as [(NSString, CGFloat)] {
+                        text.draw(at: CGPoint(x: x, y: 140), withAttributes: [.font: font, .foregroundColor: ink])
+                    }
+                }
+                let charges = try await charges(in: picture)
+                XCTAssertEqual(charges, ["undated icloud 2.99"], "at \(size) pt")
+            }
+        }
     }
 
     // MARK: - A whole import

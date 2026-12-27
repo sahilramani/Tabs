@@ -54,7 +54,8 @@ heuristics may still change between releases.
 ### Fixed
 - Scanning a screenshot of a bank app finds the charges in it. Text recognition
   reads a picture one column at a time, so no merchant was ever on a line with
-  its amount, and the scan came back empty.
+  its amount, and the scan came back empty. A name that comes out one letter
+  off still counts as the same merchant.
 - Importing a newer statement keeps the earlier charges of a subscription, the
   name you gave it, and a yearly cycle that a single charge can't show. It used
   to replace all of that, and to add a renamed subscription a second time.

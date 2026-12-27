@@ -35,7 +35,7 @@ struct SubscriptionMatcher {
             func distance(_ index: Int) -> Decimal { abs(candidates[index].subscription.price - draft.price) }
             let closest = candidates.indices
                 .filter {
-                    !candidates[$0].merchants.isDisjoint(with: wanted)
+                    haveSameMerchant(candidates[$0].merchants, wanted)
                         && Self.pricesMatch(candidates[$0].subscription.price, draft.price)
                 }
                 .min { distance($0) < distance($1) }
@@ -48,6 +48,10 @@ struct SubscriptionMatcher {
     /// still name them after the user has renamed it.
     private func merchants(_ name: String, lines: [String]) -> Set<String> {
         Set(([name] + lines.compactMap(detector.merchantName(in:))).map(RecurringChargeDetector.key(for:)))
+    }
+
+    private func haveSameMerchant(_ a: Set<String>, _ b: Set<String>) -> Bool {
+        a.contains { a in b.contains { RecurringChargeDetector.isSameMerchant(a, $0) } }
     }
 
     /// Whether two prices are close enough to be the same subscription seen

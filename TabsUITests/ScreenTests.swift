@@ -186,6 +186,16 @@ final class ScreenTests: XCTestCase {
             "Home doesn't show the \(count) saved subscriptions"
         )
         capture("home", pages: 2)
+
+        choose("Try sample statements")
+        importSamples()
+        XCTAssertTrue(element("Already tracked").waitForExistence(timeout: 5), "Nothing is recognized the second time")
+        capture("again", pages: 1)
+        save.tap()
+        XCTAssertTrue(
+            element("across \(count) active subscriptions").waitForExistence(timeout: 10),
+            "Importing the same statements twice didn't leave \(count) subscriptions"
+        )
     }
 
     /// A subscription typed in by hand ends up on the list.

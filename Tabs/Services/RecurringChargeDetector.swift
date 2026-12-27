@@ -63,8 +63,9 @@ struct RecurringChargeDetector {
         var groups: [String: [Charge]] = [:]
         for line in lines {
             guard let charge = charge(from: line) else { continue }
-            if groups[charge.key] == nil { order.append(charge.key) }
-            groups[charge.key, default: []].append(charge)
+            let key = order.first { Self.isSameMerchant($0, charge.key) } ?? charge.key
+            if groups[key] == nil { order.append(key) }
+            groups[key, default: []].append(charge)
         }
 
         // Build a draft per amount cluster that clears the subscription bar.
@@ -101,7 +102,7 @@ struct RecurringChargeDetector {
                 let renewalDate = dates.max().map { Self.nextRenewal(after: $0, cycle: cycle) }
 
                 return ScannedSubscriptionDraft(
-                    name: cluster.first?.displayName ?? key,
+                    name: Self.mostCommon(cluster.map(\.displayName)) ?? key,
                     // The latest charge, because a new price stays. An average
                     // only says something about amounts that vary anyway.
                     price: amountsVary
@@ -190,10 +191,12 @@ struct RecurringChargeDetector {
     /// code), or `nil` when none carried a symbol — in which case the UI
     /// falls back to the device currency.
     private static func dominantCurrency(in cluster: [Charge]) -> String? {
-        let codes = cluster.compactMap(\.currencyCode)
-        guard !codes.isEmpty else { return nil }
-        return Dictionary(grouping: codes, by: { $0 })
-            .max { $0.value.count < $1.value.count }?.key
+        mostCommon(cluster.compactMap(\.currencyCode))
+    }
+
+    private static func mostCommon(_ values: [String]) -> String? {
+        let counts = Dictionary(values.map { ($0, 1) }, uniquingKeysWith: +)
+        return values.max { counts[$0, default: 0] < counts[$1, default: 0] }
     }
 
     /// Whether one *amount cluster* of a merchant's charges looks like a
@@ -587,5 +590,15 @@ struct RecurringChargeDetector {
     static func key(for displayName: String) -> String {
         let alnum = displayName.lowercased().filter { $0.isLetter || $0.isNumber }
         return String(alnum.prefix(16))
+    }
+
+    /// Whether two grouping keys differ in one letter at most. Vision misreads
+    /// one now and then: "SPOTIFY USA" became "SPOTIFY USAR". Short names are
+    /// too much alike for that.
+    static func isSameMerchant(_ a: String, _ b: String) -> Bool {
+        guard min(a.count, b.count) > 5, abs(a.count - b.count) < 2 else { return a == b }
+        let common = zip(a, b).prefix { $0 == $1 }.count
+        let a = a.dropFirst(common), b = b.dropFirst(common)
+        return [(1, 1), (1, 0), (0, 1)].contains { zip(a.dropFirst($0), b.dropFirst($1)).allSatisfy(==) }
     }
 }
