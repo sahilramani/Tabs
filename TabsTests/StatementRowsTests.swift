@@ -135,8 +135,8 @@ final class StatementRowsTests: XCTestCase {
     func testPhotoAtAnAngle() {
         // The right end of a line is further down than the left end of the next.
         for slope in [-0.08, 0.08] {
-            // Up to iOS 18, Vision finds some of the texts level.
-            for level in [[], ["Description", "HULU 877-8244858 CA"]] {
+            // Up to iOS 18, Vision finds many of the texts level.
+            for level in [[], table.map(\.text).filter { !$0.hasPrefix("HULU") }] {
                 assertEqual(charges(table.map { text in
                     var text = text
                     text.y += slope * text.x

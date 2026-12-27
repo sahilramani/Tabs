@@ -141,20 +141,23 @@ struct StatementRows {
     }
 
     /// Turns a photo that was taken at an angle, so that the ends of a line are
-    /// level again. Vision is a little off for each text, more so for a short
-    /// one, and up to iOS 18 it finds some of them level in any photo. So most
-    /// have to lean the same way, and only those say how far.
+    /// level again. Vision says how far each text leans, but only roughly, and up
+    /// to iOS 18 it calls many of them level in any photo. So this tries what
+    /// each of the longer texts says, and takes the angle at which all of them
+    /// make the fewest lines.
     private static func leveled(_ texts: [PositionedText]) -> [PositionedText] {
-        let long = texts.filter { $0.width > 0.1 }
-        let leaning = Dictionary(grouping: long.filter { abs($0.slope) * $0.width > $0.height / 20 }) { $0.slope > 0 }
-        guard let most = leaning.values.max(by: { $0.count < $1.count }), most.count > long.count / 2,
-              let slope = median(most.map(\.slope))
-        else { return texts }
-        return texts.map { text in
-            var text = text
-            text.y -= slope * text.x
-            return text
+        let long = texts.filter { $0.width > 0.1 && $0.slope != 0 }.sorted { $0.width > $1.width }
+        var leveled = texts, fewest = Int.max
+        for slope in long.map(\.slope) + [0] {
+            let turned = texts.map { text in
+                var text = text
+                text.y -= slope * text.x
+                return text
+            }
+            let count = lines(of: turned).count
+            if count < fewest { (leveled, fewest) = (turned, count) }
         }
+        return leveled
     }
 
     private static func median(_ values: [CGFloat]) -> CGFloat? {
