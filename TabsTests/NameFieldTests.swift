@@ -20,11 +20,17 @@ final class NameFieldTests: XCTestCase {
     }
 
     func testReturnEndsEditingAndKeepsTheName() throws {
-        for new in ["Netflix\n", "Net\nflix", "\nNetflix", "Net\n"] {
+        for new in ["Netflix\n", "Netflix\r\n", "Net\nflix", "\nNetflix", "Net\n"] {
             let result = try XCTUnwrap(edit("Netflix", to: new))
             XCTAssertEqual(result.name, "Netflix")
             XCTAssertTrue(result.isDone)
         }
+    }
+
+    func testReturnInAnEmptyFieldEndsEditing() throws {
+        let result = try XCTUnwrap(edit("", to: "\n"))
+        XCTAssertEqual(result.name, "")
+        XCTAssertTrue(result.isDone)
     }
 
     func testReturnBetweenRepeatedLetters() throws {
@@ -34,7 +40,7 @@ final class NameFieldTests: XCTestCase {
     }
 
     func testPastedLineBreaksBecomeSpaces() throws {
-        let result = try XCTUnwrap(edit("", to: "Adobe\r\nCreative\n\nCloud"))
+        let result = try XCTUnwrap(edit("", to: "Adobe\r\nCreative\n\u{2028}Cloud"))
         XCTAssertEqual(result.name, "Adobe Creative Cloud")
         XCTAssertFalse(result.isDone)
     }
