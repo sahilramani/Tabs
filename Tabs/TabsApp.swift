@@ -20,6 +20,17 @@ struct TabsApp: App {
     @State private var storeIssue: StoreIssue?
 
     init() {
+        #if DEBUG
+        // UI tests start each launch from an empty list that is never saved.
+        if CommandLine.arguments.contains("--in-memory"),
+           let container = try? ModelContainer(
+               for: Subscription.self,
+               configurations: ModelConfiguration(isStoredInMemoryOnly: true, cloudKitDatabase: .none)
+           ) {
+            modelContainer = container
+            return
+        }
+        #endif
         let store = Self.openStore()
         modelContainer = store.container
         _storeIssue = State(initialValue: store.issue)

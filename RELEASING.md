@@ -10,6 +10,7 @@ list them.
 
 ```sh
 make test          # run the unit suite on a simulator
+make screens       # screenshot every screen at several text sizes
 make run           # build + install + launch on a simulator
 make run SEED=1    # same, but preload demo subscriptions
 ```
@@ -119,11 +120,14 @@ ships as an **alpha** — the in-app badge and version footer come from
 
 Every release:
 
-1. Move the `Unreleased` notes in [CHANGELOG.md](CHANGELOG.md) under a new
+1. Run the *iOS versions* workflow (*Actions* → *iOS versions* → *Run
+   workflow*) and look through its screenshots. It runs all tests on every iOS
+   version Tabs supports, and on iPhone Duo.
+2. Move the `Unreleased` notes in [CHANGELOG.md](CHANGELOG.md) under a new
    version heading with today's date.
-2. Bump `MARKETING_VERSION` to match.
-3. Tag the commit: `git tag vX.Y.Z && git push --tags`.
-4. `make beta`.
+3. Bump `MARKETING_VERSION` to match.
+4. Tag the commit: `git tag vX.Y.Z && git push --tags`.
+5. `make beta`.
 
 ## Notes
 

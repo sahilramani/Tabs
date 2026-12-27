@@ -65,7 +65,9 @@ jobs:
       - name: Test
         run: |
           set -o pipefail
-          UDID=$(xcrun simctl list devices available | grep -oE 'iPhone[^(]*\(([0-9A-F-]{36})\)' | grep -oE '[0-9A-F-]{36}' | head -1)
+          # The newest installed iOS: version-specific bugs show up there first.
+          UDID=$(./scripts/sim-udid.sh)
+          xcrun simctl list devices available | grep -B 20 "$UDID" | grep -E -- "^-- iOS|$UDID" | tail -2
           xcodebuild test \
             -project Tabs.xcodeproj \
             -scheme Tabs \

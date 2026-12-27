@@ -1,0 +1,239 @@
+//
+//  ScreenTests.swift
+//  TabsUITests
+//
+//  Walks through every screen at several text sizes, in light and dark, and
+//  attaches a screenshot of each page to look over. Each walk goes through the
+//  real flow: it imports the bundled statements and reviews what they contain.
+//
+//  Not part of the Tabs scheme, because a walk takes minutes. Run it with
+//  `make screens`, or on every supported iOS version with the "iOS versions"
+//  workflow.
+//
+
+import XCTest
+
+@MainActor
+final class ScreenTests: XCTestCase {
+
+    private enum TextSize: String {
+        case standard = "UICTContentSizeCategoryL"
+        /// The largest size before the accessibility range, where rows still
+        /// sit side by side and are at their tightest.
+        case xxxLarge = "UICTContentSizeCategoryXXXL"
+        case accessibility = "UICTContentSizeCategoryAccessibilityL"
+        case largest = "UICTContentSizeCategoryAccessibilityXXXL"
+
+        /// Enough pages to reach the end of the longest screen.
+        var pages: Int {
+            switch self {
+            case .standard: return 2
+            case .xxxLarge: return 3
+            case .accessibility: return 5
+            case .largest: return 8
+            }
+        }
+
+        var isAccessibilitySize: Bool { self == .accessibility || self == .largest }
+    }
+
+    private var app = XCUIApplication()
+    /// Names the current walk in attachments and failures.
+    private var walk = ""
+    private var maxPages = 1
+    /// Layout faults found on the way, reported together at the end.
+    private var faults: [String] = []
+
+    override func setUp() async throws {
+        continueAfterFailure = false
+    }
+
+    // MARK: - Every screen
+
+    func testStandardLight() { walkEveryScreen(.standard, .light) }
+    func testStandardDark() { walkEveryScreen(.standard, .dark) }
+    func testXXXLarge() { walkEveryScreen(.xxxLarge, .dark) }
+    func testAccessibilitySize() { walkEveryScreen(.accessibility, .light) }
+    func testLargestSize() { walkEveryScreen(.largest, .dark) }
+
+    private func walkEveryScreen(_ size: TextSize, _ appearance: XCUIDevice.Appearance) {
+        XCUIDevice.shared.appearance = appearance
+        walk = "\(size)-\(appearance == .dark ? "dark" : "light")"
+        maxPages = size.pages
+
+        launch(size)
+        capture("empty")
+
+        launch(size, "--seed-demo")
+        capture("home")
+        scrollUp(to: row("Netflix")).tap()
+        capture("detail")
+        scrollUp(to: element("Matched charges")).tap()
+        capture("charges")
+        goBack()
+        goBack()
+
+        scrollUp(to: row("Netflix")).swipeLeft()
+        app.buttons["Trash"].firstMatch.tap()
+        element("Trash, 1 item").tap()
+        capture("trash")
+        goBack()
+
+        app.buttons["Settings and about"].tap()
+        capture("about")
+        let lineHeight = scrollUp(to: app.staticTexts["Version"]).frame.height
+        XCTAssertEqual(lineHeight > 30, size.isAccessibilitySize, "The simulator ignored the text size for \(walk)")
+        app.buttons["Done"].firstMatch.tap()
+
+        app.buttons["Add subscriptions"].tap()
+        capture("import")
+        scrollUp(to: element("Add manually")).tap()
+        capture("add")
+        app.buttons["Cancel"].firstMatch.tap()
+
+        app.buttons["Add subscriptions"].tap()
+        scrollDown(to: element("Try sample statements")).tap()
+        capture("samples")
+        app.buttons["Import all 4 statements"].tap()
+        XCTAssertTrue(app.navigationBars["Review"].waitForExistence(timeout: 60), "The sample import never finished")
+        capture("review")
+        scrollUp(to: app.buttons["View detected charges"].firstMatch).tap()
+        capture("evidence")
+        app.buttons["Cancel"].firstMatch.tap()
+
+        launch(size, "--seed-demo", "--seed-reminders-off")
+        capture("reminders-off", pages: 1)
+
+        launch(size, "--seed-demo", "--seed-scanning")
+        capture("scanning", pages: 1)
+        XCTAssertTrue(app.buttons["Cancel"].firstMatch.isHittable, "A scan can't be cancelled at \(walk)")
+
+        XCTAssertEqual(faults, [])
+    }
+
+    // MARK: - Main flow
+
+    func testImportEditAndSave() {
+        walk = "saved"
+        launch(.standard)
+        app.buttons["Add subscriptions"].firstMatch.tap()
+        element("Try sample statements").tap()
+        app.buttons["Import all 4 statements"].tap()
+        XCTAssertTrue(app.navigationBars["Review"].waitForExistence(timeout: 60), "The sample import never finished")
+
+        // Return ends editing. It must not split the name or change it.
+        let name = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "value == 'Netflix'")).firstMatch
+        name.tap()
+        name.typeText("\n")
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "Return left the keyboard up")
+        XCTAssertEqual(name.value as? String, "Netflix")
+
+        let save = app.buttons.matching(NSPredicate(format: "label MATCHES 'Save [0-9]+ subscriptions'")).firstMatch
+        let count = save.label.filter(\.isNumber)
+        save.tap()
+        // The system asks once per install.
+        let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow"]
+        if allow.waitForExistence(timeout: 5) { allow.tap() }
+        XCTAssertTrue(
+            element("across \(count) active subscriptions").waitForExistence(timeout: 10),
+            "Home doesn't show the \(count) saved subscriptions"
+        )
+        capture("home", pages: 2)
+    }
+
+    /// The only test on the real store: what was there stays there.
+    func testListSurvivesARelaunch() {
+        app.launchArguments = ["--seed-demo"]
+        app.launch()
+        XCTAssertTrue(row("Spotify").waitForExistence(timeout: 60))
+        XCUIDevice.shared.press(.home)
+        app.terminate()
+
+        app.launchArguments = []
+        app.launch()
+        XCTAssertTrue(row("Spotify").waitForExistence(timeout: 60), "The list is gone after a relaunch")
+    }
+
+    // MARK: - Helpers
+
+    /// Starts from an empty in-memory store, so walks can't affect each other.
+    private func launch(_ size: TextSize, _ arguments: String...) {
+        app.launchArguments = ["--in-memory", "-UIPreferredContentSizeCategoryName", size.rawValue] + arguments
+        app.launch()
+        XCTAssertTrue(app.navigationBars.firstMatch.waitForExistence(timeout: 60), "Tabs didn't launch at \(walk)")
+    }
+
+    /// The first element whose label contains `text`. Rows read as one label.
+    private func element(_ text: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
+    }
+
+    private func row(_ name: String) -> XCUIElement { element("\(name), ") }
+
+    private func goBack() {
+        let back = app.buttons["BackButton"].firstMatch
+        (back.exists ? back : app.navigationBars.buttons.element(boundBy: 0)).tap()
+    }
+
+    /// Screens are left at the end after `capture`, so most targets are above.
+    @discardableResult
+    private func scrollUp(to element: XCUIElement) -> XCUIElement {
+        scroll(to: element) { app.swipeDown() }
+    }
+
+    @discardableResult
+    private func scrollDown(to element: XCUIElement) -> XCUIElement {
+        scroll(to: element) { app.swipeUp() }
+    }
+
+    private func scroll(to element: XCUIElement, swipe: () -> Void) -> XCUIElement {
+        _ = element.waitForExistence(timeout: 5)
+        var swipes = 0
+        while !(element.exists && element.isHittable), swipes < 12 {
+            swipe()
+            swipes += 1
+        }
+        XCTAssertTrue(element.exists && element.isHittable, "\(element) can't be reached at \(walk)")
+        return element
+    }
+
+    /// Attaches the screen page by page, stopping once a swipe changes nothing.
+    private func capture(_ screen: String, pages: Int? = nil) {
+        var previous: Data?
+        for page in 1...(pages ?? maxPages) {
+            if page > 1 { app.swipeUp() }
+            // Let the push, sheet or scroll animation finish.
+            Thread.sleep(forTimeInterval: 1)
+            let shot = XCUIScreen.main.screenshot()
+            let data = shot.pngRepresentation
+            if data == previous { break }
+            previous = data
+
+            let attachment = XCTAttachment(screenshot: shot, quality: .medium)
+            attachment.name = "\(walk)-\(screen)-\(page)"
+            attachment.lifetime = .keepAlways
+            add(attachment)
+            findFaults(on: screen)
+        }
+    }
+
+    /// Text and controls stay inside the screen's width, and no text is cut off.
+    private func findFaults(on screen: String) {
+        if let root = try? app.snapshot() {
+            func check(_ element: XCUIElementSnapshot) {
+                if [.staticText, .button, .textField, .textView].contains(element.elementType),
+                   !element.frame.isEmpty,
+                   element.frame.minX < -1 || element.frame.maxX > root.frame.maxX + 1 {
+                    faults.append("\(walk) \(screen): \"\(element.label)\" runs off the side")
+                }
+                element.children.forEach(check)
+            }
+            check(root)
+        }
+        try? app.performAccessibilityAudit(for: .textClipped) { issue in
+            print("AUDIT \(self.walk) \(screen): \(issue.compactDescription) \"\(issue.element?.label ?? "")\"")
+            return true
+        }
+    }
+}

@@ -74,6 +74,10 @@ For shipping a beta to TestFlight, see [RELEASING.md](RELEASING.md).
 Unit coverage lives in `TabsTests/`, with the detector logic in
 `RecurringChargeDetectorTests.swift`. Run them in Xcode (Cmd-U) or `make test`.
 
+If you touch a screen, run `make screens`. It opens every screen at four text
+sizes, in light and dark, and saves screenshots to `build/screens`. Look at the
+largest size in particular: that is where rows run out of room.
+
 If you touch detection — amount clustering, cadence inference, the money regex,
 the keyword catalog — add or update a test that proves the behavior. Detection
 is the heart of the app and breaks in subtle ways without coverage.

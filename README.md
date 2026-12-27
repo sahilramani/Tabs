@@ -89,6 +89,8 @@ TabsTests/
 ├── RecurringChargeDetectorTests.swift # Detector, cycle-inference, and lifecycle tests
 ├── ReviewCaptionTests.swift           # Review-sheet caption copy
 └── SubscriptionReminderTests.swift    # Per-subscription reminder lead time + fire dates
+TabsUITests/
+└── ScreenTests.swift                  # Every screen at several text sizes, with screenshots
 ```
 
 ## Extending detection
