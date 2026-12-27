@@ -54,7 +54,7 @@ final class ScreenTests: XCTestCase {
 
     /// Here, so that a walk which stops halfway still reports what it saw.
     override func tearDown() async throws {
-        if testRun?.hasSucceeded == false, app.state == .runningForeground {
+        if let testRun, testRun.totalFailureCount > 0, app.state == .runningForeground {
             let attachment = XCTAttachment(screenshot: display.screenshot(), quality: .medium)
             attachment.name = "\(walk)-failed"
             attachment.lifetime = .keepAlways
@@ -366,6 +366,9 @@ final class ScreenTests: XCTestCase {
     }
 
     private func goBack() {
+        // The screen from the last tap may still be sliding out, with a back
+        // button of its own.
+        Thread.sleep(forTimeInterval: 1)
         let back = app.buttons["BackButton"].firstMatch
         (back.exists ? back : app.navigationBars.buttons.element(boundBy: 0)).tap()
     }
