@@ -123,26 +123,47 @@ final class LocalStatementScannerService {
     /// Runs `VNRecognizeTextRequest` in the background, and stops it when the
     /// task is cancelled.
     private func recognizeText(in image: Data) async throws -> [PositionedText] {
-        let request = VNRecognizeTextRequest()
-        // `.accurate` is slower but far better for the small text on statements.
-        request.recognitionLevel = .accurate
-        // It corrects towards dictionary words, which merchants aren't:
-        // "NETFLIX.COM" became "NETFLIX. COM".
-        request.usesLanguageCorrection = false
-
+        let request = Self.textRequest()
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 DispatchQueue.global(qos: .userInitiated).async {
                     continuation.resume(with: Result {
                         // From the data, which also says which way up a photo is.
-                        try VNImageRequestHandler(data: image).perform([request])
-                        return (request.results ?? []).compactMap(PositionedText.init)
+                        let handler = VNImageRequestHandler(data: image)
+                        try handler.perform([request])
+                        return try (request.results ?? []).compactMap { found in
+                            try Self.string(of: found, in: handler).map { PositionedText($0, at: found) }
+                        }
                     })
                 }
             }
         } onCancel: {
             request.cancel()
         }
+    }
+
+    private static func textRequest() -> VNRecognizeTextRequest {
+        let request = VNRecognizeTextRequest()
+        // `.accurate` is slower but far better for the small text on statements.
+        request.recognitionLevel = .accurate
+        // It corrects towards dictionary words, which merchants aren't:
+        // "NETFLIX.COM" became "NETFLIX. COM".
+        request.usesLanguageCorrection = false
+        return request
+    }
+
+    /// Vision takes one amount in a hundred for upside down, and "$18.88" comes
+    /// out as "88'8L$". It gets it right when it looks at that part alone.
+    private static func string(
+        of found: VNRecognizedTextObservation, in handler: VNImageRequestHandler
+    ) throws -> String? {
+        guard found.isUpsideDown else { return found.topCandidates(1).first?.string }
+        let request = textRequest()
+        let margin = -found.boundingBox.height / 4
+        request.regionOfInterest = found.boundingBox.insetBy(dx: margin, dy: margin)
+            .intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
+        try handler.perform([request])
+        return request.results?.first?.topCandidates(1).first?.string
     }
 
     // MARK: - 1b. PDF extraction (PDFKit)
@@ -239,21 +260,25 @@ final class LocalStatementScannerService {
     }
 }
 
+private extension VNRecognizedTextObservation {
+    /// Its corners are named the way it reads.
+    var isUpsideDown: Bool { topRight.x < topLeft.x }
+}
+
 private extension PositionedText {
     /// Vision measures from the bottom left.
-    init?(_ observation: VNRecognizedTextObservation) {
-        guard let text = observation.topCandidates(1).first?.string else { return nil }
-        let left = 1 - (observation.topLeft.y + observation.bottomLeft.y) / 2
-        let right = 1 - (observation.topRight.y + observation.bottomRight.y) / 2
-        let width = observation.topRight.x - observation.topLeft.x
+    init(_ text: String, at found: VNRecognizedTextObservation) {
+        let start = 1 - (found.topLeft.y + found.bottomLeft.y) / 2
+        let end = 1 - (found.topRight.y + found.bottomRight.y) / 2
+        let length = found.topRight.x - found.topLeft.x
         self.init(
             // How Vision mostly reads the first letter of "iCloud+".
             text: text.replacingOccurrences(of: "i?¡", with: "i", options: .regularExpression),
-            x: observation.boundingBox.midX,
-            y: (left + right) / 2,
-            width: width,
-            height: observation.topLeft.y - observation.bottomLeft.y,
-            slope: width > 0 ? (right - left) / width : 0
+            x: found.boundingBox.midX,
+            y: (start + end) / 2,
+            width: abs(length),
+            height: abs(found.topLeft.y - found.bottomLeft.y),
+            slope: length == 0 ? 0 : (end - start) / length
         )
     }
 }

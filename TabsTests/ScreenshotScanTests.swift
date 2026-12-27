@@ -86,23 +86,44 @@ final class ScreenshotScanTests: XCTestCase {
         ])
     }
 
-    /// Cut out of a screenshot, for example. Where Vision puts the corners of
-    /// two short texts makes them look tilted at some sizes.
-    func testPictureOfOneCharge() async throws {
+    // MARK: - Sizes and fonts
+
+    /// Draws a list of charges at three sizes, in light and dark, and checks
+    /// that the amounts are found.
+    private func assertReadable(_ name: String, _ amounts: [String], font: String? = nil) async throws {
         for size in [15, 16, 17] as [CGFloat] {
             for (ink, paper) in [(UIColor.black, UIColor.white), (.white, .black)] {
-                let frame = CGRect(x: 0, y: 0, width: 402, height: 300)
+                let frame = CGRect(x: 0, y: 0, width: 402, height: 60 * CGFloat(amounts.count) + 240)
+                let font = font.flatMap { UIFont(name: $0, size: size) } ?? .systemFont(ofSize: size, weight: .medium)
                 let picture = UIGraphicsImageRenderer(bounds: frame).pngData { context in
                     paper.setFill()
                     context.fill(frame)
-                    let font = UIFont.systemFont(ofSize: size, weight: .medium)
-                    for (text, x) in [("iCloud+", 24), ("$2.99", 330)] as [(NSString, CGFloat)] {
-                        text.draw(at: CGPoint(x: x, y: 140), withAttributes: [.font: font, .foregroundColor: ink])
+                    for (row, amount) in amounts.enumerated() {
+                        for (text, x) in [(name, 24), ("$\(amount)", 320)] as [(String, CGFloat)] {
+                            (text as NSString).draw(
+                                at: CGPoint(x: x, y: 60 * CGFloat(row) + 140),
+                                withAttributes: [.font: font, .foregroundColor: ink]
+                            )
+                        }
                     }
                 }
                 let charges = try await charges(in: picture)
-                XCTAssertEqual(charges, ["undated icloud 2.99"], "at \(size) pt")
+                let key = RecurringChargeDetector.key(for: name)
+                XCTAssertEqual(charges, amounts.map { "undated \(key) \($0)" }, "\(font.fontName) at \(size) pt")
             }
+        }
+    }
+
+    /// Cut out of a screenshot, for example. Where Vision puts the corners of
+    /// two short texts makes them look tilted at some sizes.
+    func testPictureOfOneCharge() async throws {
+        try await assertReadable("iCloud+", ["2.99"])
+    }
+
+    /// Vision takes some of these for upside down.
+    func testAmountsThatAlsoReadUpsideDown() async throws {
+        for font in [nil, "HelveticaNeue-Medium", "ArialMT"] {
+            try await assertReadable("Netflix", ["18.88", "6.36", "14.99", "19.99", "7.77", "3.14", "8.08", "9.99"], font: font)
         }
     }
 
