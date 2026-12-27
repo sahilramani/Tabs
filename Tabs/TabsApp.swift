@@ -98,13 +98,15 @@ struct TabsApp: App {
         }
 
         // Mirrors the design handoff's home screen: five active rows (Netflix
-        // inside the ≤3-day accent window) plus one cancelled.
+        // inside the ≤3-day accent window) plus one cancelled. iCloud+ starts
+        // overdue, so every seeded launch rolls a renewal date forward, the
+        // path that crashed at launch on early iOS 27.2 runtimes.
         let samples = [
             Subscription(name: "Netflix", price: 15.49, billingCycle: .monthly, renewalDate: .now.addingTimeInterval(day * 3), source: "bank statements", currencyCode: "USD",
                          charges: monthly(15.49, "03/15 NETFLIX.COM CA  $15.49", months: 4)),
             Subscription(name: "Spotify", price: 11.99, billingCycle: .monthly, renewalDate: .now.addingTimeInterval(day * 5), source: "bank statements", currencyCode: "USD",
                          charges: monthly(11.99, "03/05 SPOTIFY USA  $11.99", months: 3)),
-            Subscription(name: "iCloud+", price: 2.99, billingCycle: .monthly, renewalDate: .now.addingTimeInterval(day * 11), source: "bank statements", currencyCode: "USD",
+            Subscription(name: "iCloud+", price: 2.99, billingCycle: .monthly, renewalDate: .now.addingTimeInterval(-day * 19), source: "bank statements", currencyCode: "USD",
                          charges: monthly(2.99, "03/12 ICLOUD+ APPLE.COM/BILL  $2.99", months: 3)),
             Subscription(name: "Disney+", price: 13.99, billingCycle: .monthly, renewalDate: .now.addingTimeInterval(day * 16), source: "bank statements", currencyCode: "USD",
                          charges: monthly(13.99, "03/25 DISNEY PLUS  $13.99", months: 3)),
