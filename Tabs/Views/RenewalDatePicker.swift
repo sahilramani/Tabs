@@ -19,10 +19,7 @@ struct RenewalDatePicker: View {
             HStack {
                 label
                 Spacer()
-                // From iOS 26 on, a picker that is offered less width at first
-                // shows 12/30/26, and keeps to that.
                 picker
-                    .fixedSize()
             }
             VStack(alignment: .leading, spacing: 4) {
                 label
@@ -48,5 +45,8 @@ struct RenewalDatePicker: View {
             displayedComponents: .date
         )
         .labelsHidden()
+        // From iOS 26 on, a picker that is offered less width at first shows
+        // 12/30/26, and keeps to that.
+        .fixedSize()
     }
 }
