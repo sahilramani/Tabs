@@ -39,8 +39,8 @@ heuristics may still change between releases.
   without end.
 - From iOS 18 on, scrolling a sheet or pulling it down no longer presses the
   button under the finger, which could pick an import option or open a link.
-- From iOS 26 on, the detail screen shows the next renewal as Dec 30, 2026 right
-  away. It used to open with 12/30/26.
+- The next renewal always reads Dec 30, 2026, and its calendar opens below the
+  row. From iOS 26 on, the detail screen used to open with 12/30/26.
 - A subscription that renews on the 31st stays on the 31st. Rolling it through
   February used to move it to the 28th for good.
 - Renewal reminders keep coming when Tabs isn't opened. Each subscription had

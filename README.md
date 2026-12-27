@@ -84,7 +84,7 @@ Tabs/
 │   ├── AboutView.swift                # About sheet: version + privacy stance
 │   ├── PDFDocumentPicker.swift        # UIDocumentPickerViewController (PDFs + folders)
 │   ├── NameField.swift                # Editable name that wraps instead of scrolling away
-│   ├── RenewalDatePicker.swift        # Next renewal, stacked at accessibility text sizes
+│   ├── RenewalDatePicker.swift        # Next renewal, with a calendar that opens below it
 │   ├── SheetButtons.swift             # Close, cancel, and save buttons in the bar of a sheet
 │   ├── Route.swift                    # The screens that open on top of the home screen
 │   └── BrandStyle.swift               # Deterministic monogram avatars (no bundled logos)

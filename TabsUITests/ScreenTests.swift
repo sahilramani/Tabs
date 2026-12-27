@@ -102,7 +102,9 @@ final class ScreenTests: XCTestCase {
         capture("home")
         scrollUp(to: row("Netflix")).tap()
         capture("detail")
-        scrollUp(to: element("Matched charges")).tap()
+        scrollUp(to: element("Next renewal")).tap()
+        capture("calendar", pages: 1)
+        scrollDown(to: element("Matched charges")).tap()
         capture("charges")
         goBack()
         goBack()
@@ -201,9 +203,13 @@ final class ScreenTests: XCTestCase {
             field.typeText(text)
         }
         XCTAssertTrue(add.isEnabled, "Add doesn't work with a name and a price")
+        pickRenewal()
         add.tap()
         allowNotifications()
-        XCTAssertTrue(element("Gym, ", "$25.00").waitForExistence(timeout: 10), "The list doesn't show the new subscription")
+        XCTAssertTrue(
+            element("Gym, ", " 15, ", "$25.00").waitForExistence(timeout: 10),
+            "The list doesn't show the new subscription"
+        )
     }
 
     /// What is changed on the detail screen shows there and on the list.
@@ -216,20 +222,24 @@ final class ScreenTests: XCTestCase {
             app.buttons[choice].firstMatch.tap()
             XCTAssertTrue(element(label, choice).waitForExistence(timeout: 5), "\(label) didn't change")
         }
+        pickRenewal()
 
         var name = "Netflix", price = "$15.49"
         // Alerts to type in, which would crash on iOS 17, as above.
         if #available(iOS 18.0, *) {
             app.buttons["Edit"].tap()
             save("Cinema")
-            element("Price, ").tap()
+            scrollUp(to: element("Price, ")).tap()
             save("20")
             (name, price) = ("Cinema", "$20.00")
         }
         XCTAssertTrue(element("Price", price).waitForExistence(timeout: 5), "The price didn't change")
         capture("detail", pages: 1)
         goBack()
-        XCTAssertTrue(element("\(name), ", price, "/yr").waitForExistence(timeout: 10), "The list doesn't show the changes")
+        XCTAssertTrue(
+            element("\(name), ", " 15, ", price, "/yr").waitForExistence(timeout: 10),
+            "The list doesn't show the changes"
+        )
     }
 
     /// Return ends editing. It must not split the name or change it.
@@ -321,6 +331,9 @@ final class ScreenTests: XCTestCase {
         let option = element("Scan a screenshot")
         pull(option, by: 120)
         XCTAssertTrue(option.isHittable, "Pulling the import sheet down picked an option")
+        scrollDown(to: element("Add manually")).tap()
+        pull(element("Next renewal"), by: 120)
+        XCTAssertFalse(app.datePickers.firstMatch.exists, "Pulling the form down opened its calendar")
 
         launch(.standard)
         app.buttons["Settings and about"].tap()
@@ -384,6 +397,32 @@ final class ScreenTests: XCTestCase {
     private func allowNotifications() {
         let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow"]
         if allow.waitForExistence(timeout: 5) { allow.tap() }
+    }
+
+    /// Opens the calendar below the next renewal, picks the 15th of the month
+    /// after the one it shows, and closes it.
+    private func pickRenewal() {
+        let renewal = element("Next renewal"), calendar = app.datePickers.firstMatch
+        scrollDown(to: renewal).tap()
+        XCTAssertTrue(calendar.waitForExistence(timeout: 5), "The calendar didn't open")
+        capture("calendar", pages: 1)
+        XCTAssertTrue(
+            app.windows.firstMatch.frame.contains(calendar.frame) && !app.keyboards.firstMatch.exists,
+            "The calendar at \(calendar.frame) isn't all in view"
+        )
+
+        app.buttons["Next Month"].firstMatch.tap()
+        // Let the month slide in.
+        Thread.sleep(forTimeInterval: 1)
+        let the15th = calendar.descendants(matching: .any)
+            .matching(NSPredicate(format: "label MATCHES '(.*[^0-9])?15([^0-9].*)?'"))
+            .allElementsBoundByIndex.first(where: \.isHittable)
+        XCTAssertNotNil(the15th, "The calendar has no 15th")
+        the15th?.tap()
+        XCTAssertTrue(element("Next renewal", " 15, ").waitForExistence(timeout: 5), "The next renewal didn't change")
+
+        renewal.tap()
+        XCTAssertTrue(calendar.waitForNonExistence(timeout: 5), "The calendar didn't close")
     }
 
     /// Replaces the text in the alert on screen and saves it.
@@ -528,12 +567,6 @@ final class ScreenTests: XCTestCase {
             faults += items
                 .filter { $0.frame.minX < -1 || $0.frame.maxX > width + 1 }
                 .map { "\(walk) \(screen): \"\($0.label)\" runs off the side" }
-            // The renewal date: the largest text barely has the room, and from
-            // iOS 26 on a date without enough of it turns into 12/30/26.
-            faults += items
-                .filter { $0.label == "Date Picker" }
-                .filter { $0.frame.maxX > width - 20 || "\($0.value ?? "")".contains("/") }
-                .map { "\(walk) \(screen): the date \($0.value ?? "") at \($0.frame) doesn't fit" }
             if (brightness(of: shot.image) < 0.5) != isDark {
                 faults.append("\(walk) \(screen): not in \(isDark ? "dark" : "light") mode")
             }

@@ -9,40 +9,55 @@
 
 import SwiftUI
 
+/// A row like the ones around it, and a calendar that opens in the row below.
+///
+/// Not the system's date button. From iOS 26 on that one can show 12/30/26
+/// where Dec 30, 2026 would fit, and at the largest text sizes it is wider than
+/// the rows of a small iPhone.
 struct RenewalDatePicker: View {
     @Binding var date: Date
+    /// The list or form these rows are in.
+    let list: ScrollViewProxy
+
+    @State private var isOpen = false
 
     var body: some View {
-        let label = Text("Next renewal")
-        // The picker's own label stays beside the date at every text size on
-        // iOS 17, and in forms on iOS 18. The largest leaves it no width.
-        ViewThatFits(in: .horizontal) {
-            HStack {
-                label
-                Spacer()
-                picker
-            }
-            VStack(alignment: .leading, spacing: 4) {
-                label
-                // Lines up the date itself with the label, not the gray around
-                // it. The largest dates need that room on a small iPhone.
-                picker
-                    .padding(.leading, -12)
-            }
-            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+        Button(action: toggle) {
+            ValueRow(
+                label: "Next renewal",
+                value: date.formatted(date: .abbreviated, time: .omitted),
+                hasChevron: true,
+                isOpen: isOpen
+            )
+        }
+        .ignoresDrags()
+        .accessibilityHint(isOpen ? "Closes the calendar" : "Opens a calendar")
+        .id(Self.rowID)
+
+        if isOpen {
+            DatePicker(
+                "Next renewal",
+                selection: $date,
+                in: Calendar.current.startOfDay(for: .now)...,
+                displayedComponents: .date
+            )
+            .datePickerStyle(.graphical)
         }
     }
 
-    private var picker: some View {
-        DatePicker(
-            "Next renewal",
-            selection: $date,
-            in: Calendar.current.startOfDay(for: .now)...,
-            displayedComponents: .date
-        )
-        .labelsHidden()
-        // From iOS 26 on, a picker that is offered less width at first shows
-        // 12/30/26, and keeps to that.
-        .fixedSize()
+    private static let rowID = "Next renewal"
+
+    private func toggle() {
+        // The keyboard would cover the calendar.
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        withAnimation(.snappy(duration: 0.25)) {
+            isOpen.toggle()
+        } completion: {
+            // On most iPhones the calendar ends below the screen. This goes to
+            // the row above it, because a list that is asked for a row it
+            // doesn't have yet crashes.
+            guard isOpen else { return }
+            withAnimation { list.scrollTo(Self.rowID, anchor: .top) }
+        }
     }
 }

@@ -42,46 +42,48 @@ struct AddSubscriptionView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section("Subscription") {
-                    HStack(spacing: Theme.Space.m) {
-                        BrandAvatar(name: trimmedName.isEmpty ? "?" : trimmedName, size: 44)
-                        // A placeholder doesn't wrap.
-                        NameField(
-                            placeholder: dynamicTypeSize.isAccessibilitySize ? "Name" : "Name (e.g. Netflix)",
-                            name: $name
-                        )
-                        .textInputAutocapitalization(.words)
-                    }
-                }
-
-                Section {
-                    priceLayout {
-                        Text("Price")
-                        TextField(
-                            CurrencyFormat.string(from: 9.99),
-                            value: $price,
-                            format: .currency(code: CurrencyFormat.code)
-                        )
-                        .keyboardType(.decimalPad)
-                        .multilineTextAlignment(dynamicTypeSize.isAccessibilitySize ? .leading : .trailing)
+            ScrollViewReader { list in
+                Form {
+                    Section("Subscription") {
+                        HStack(spacing: Theme.Space.m) {
+                            BrandAvatar(name: trimmedName.isEmpty ? "?" : trimmedName, size: 44)
+                            // A placeholder doesn't wrap.
+                            NameField(
+                                placeholder: dynamicTypeSize.isAccessibilitySize ? "Name" : "Name (e.g. Netflix)",
+                                name: $name
+                            )
+                            .textInputAutocapitalization(.words)
+                        }
                     }
 
-                    cycleRow
-                    RenewalDatePicker(date: $renewalDate)
-                } header: {
-                    Text("Billing")
-                } footer: {
-                    if billingCycle != .monthly, let price, price > 0 {
-                        Text("≈ \(CurrencyFormat.string(from: price * billingCycle.monthlyCostFactor)) / mo")
+                    Section {
+                        priceLayout {
+                            Text("Price")
+                            TextField(
+                                CurrencyFormat.string(from: 9.99),
+                                value: $price,
+                                format: .currency(code: CurrencyFormat.code)
+                            )
+                            .keyboardType(.decimalPad)
+                            .multilineTextAlignment(dynamicTypeSize.isAccessibilitySize ? .leading : .trailing)
+                        }
+
+                        cycleRow
+                        RenewalDatePicker(date: $renewalDate, list: list)
+                    } header: {
+                        Text("Billing")
+                    } footer: {
+                        if billingCycle != .monthly, let price, price > 0 {
+                            Text("≈ \(CurrencyFormat.string(from: price * billingCycle.monthlyCostFactor)) / mo")
+                        }
                     }
                 }
-            }
-            // Picking a cycle implies a different horizon; reset the
-            // default date suggestion. (Runs before any manual tweak
-            // matters much — the date field is right below.)
-            .onChange(of: billingCycle) { _, newCycle in
-                renewalDate = newCycle.nextRenewalDate()
+                // Picking a cycle implies a different horizon; reset the
+                // default date suggestion. (Runs before any manual tweak
+                // matters much — the date field is right below.)
+                .onChange(of: billingCycle) { _, newCycle in
+                    renewalDate = newCycle.nextRenewalDate()
+                }
             }
             .navigationTitle("Add Subscription")
             .navigationBarTitleDisplayMode(.inline)

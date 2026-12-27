@@ -34,11 +34,13 @@ struct FittingRow<Label: View, Value: View>: View {
     }
 }
 
-/// A settings-style row of text. The chevron says that a tap does something.
+/// A settings-style row of text. The chevron says that a tap does something,
+/// and points down while that is open below the row.
 struct ValueRow: View {
     let label: String
     let value: String
     var hasChevron = false
+    var isOpen = false
 
     var body: some View {
         HStack {
@@ -53,6 +55,7 @@ struct ValueRow: View {
                 Image(systemName: "chevron.right")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(Theme.tertiary)
+                    .rotationEffect(.degrees(isOpen ? 90 : 0))
             }
         }
         .contentShape(Rectangle())

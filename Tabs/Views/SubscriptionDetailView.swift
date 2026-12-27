@@ -58,20 +58,22 @@ struct SubscriptionDetailView: View {
     }
 
     var body: some View {
-        List {
-            Section {
-                header
-                    .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
-                    .listRowBackground(Color.clear)
-                    .listRowSeparator(.hidden)
-            }
+        ScrollViewReader { list in
+            List {
+                Section {
+                    header
+                        .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                }
 
-            billingCard
-            provenanceCard
-            actionRows
+                billingCard(in: list)
+                provenanceCard
+                actionRows
+            }
+            .listStyle(.insetGrouped)
+            .readableColumn()
         }
-        .listStyle(.insetGrouped)
-        .readableColumn()
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button("Edit") {
@@ -200,7 +202,7 @@ struct SubscriptionDetailView: View {
 
     // MARK: - Billing card
 
-    private var billingCard: some View {
+    private func billingCard(in list: ScrollViewProxy) -> some View {
         Section {
             // Price → alert with a currency field.
             Button {
@@ -225,7 +227,7 @@ struct SubscriptionDetailView: View {
                 ValueRow(label: "Billing cycle", value: subscription.billingCycle.displayName, hasChevron: true)
             }
 
-            RenewalDatePicker(date: $subscription.renewalDate)
+            RenewalDatePicker(date: $subscription.renewalDate, list: list)
                 .tint(Theme.accent)
 
             Menu {
