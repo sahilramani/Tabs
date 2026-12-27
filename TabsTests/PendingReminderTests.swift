@@ -22,8 +22,8 @@ final class PendingReminderTests: XCTestCase {
             ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"],
             "XCTestConfigurationFilePath isn't set, so the host app ran its launch work"
         )
-        // On a new simulator with iOS 27, the system refuses requests for a
-        // moment after this, as it does after a real "Allow".
+        // On a new simulator with iOS 27, this takes minutes, and the system
+        // refuses reminders afterwards until it is asked again.
         let isAllowed = await NotificationManager.shared.requestAuthorization(options: [.alert, .provisional])
         try XCTSkipUnless(isAllowed, "Notifications are turned off for Tabs on this simulator")
         center.removeAllPendingNotificationRequests()

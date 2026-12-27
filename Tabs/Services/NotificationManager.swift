@@ -94,26 +94,21 @@ final class NotificationManager {
     /// first save has asked, so nothing nags until then.
     private(set) var areRemindersOff = false
 
-    /// Requests notification permission. Safe to call repeatedly.
+    /// Requests notification permission. Safe to call repeatedly: iOS only
+    /// asks the user the first time.
     @discardableResult
     func requestAuthorization(
         options: UNAuthorizationOptions = [.alert, .sound, .badge]
     ) async -> Bool {
-        // Failures are non-fatal: the subscription is still saved, the user
-        // just won't get a local reminder.
-        let isAllowed = (try? await UNUserNotificationCenter.current()
-            .requestAuthorization(options: options)) ?? false
-        allowedAt = isAllowed ? .now : nil
+        let isAllowed = await ask(for: options)
         areRemindersOff = !isAllowed
         return isAllowed
     }
 
-    /// When permission was last confirmed. iOS 27 takes a moment to act on a
-    /// new one, and until then it refuses requests as if it were denied.
-    private var allowedAt: ContinuousClock.Instant?
-    private var isSettlingIn: Bool {
-        guard let allowedAt else { return false }
-        return allowedAt.duration(to: .now) < .seconds(30)
+    /// Failures are non-fatal: the subscription is still saved, the user just
+    /// won't get a local reminder.
+    private func ask(for options: UNAuthorizationOptions) async -> Bool {
+        (try? await UNUserNotificationCenter.current().requestAuthorization(options: options)) ?? false
     }
 
     /// Bumped by every change, so a refresh suspended mid-way notices its plan
@@ -130,6 +125,7 @@ final class NotificationManager {
         isRefreshing = true
         defer { isRefreshing = false }
 
+        var retries = 0
         while true {
             let current = generation
             // A failed read must not look like an empty list and clear everything.
@@ -137,7 +133,13 @@ final class NotificationManager {
             let isAccepted = await schedule(Self.plan(for: subscriptions), for: current)
             let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
             if current != generation { continue }
-            if !isAccepted, isSettlingIn, !Task.isCancelled {
+            let isAllowed = status == .authorized || status == .provisional
+            if !isAccepted, isAllowed, retries < 20, !Task.isCancelled {
+                // iOS 27 can refuse reminders although they are allowed, most
+                // of all right after the user said so. Asking again gets it
+                // back in step, and shows nothing once there is an answer.
+                retries += 1
+                _ = await ask(for: status == .provisional ? [.alert, .provisional] : [.alert, .sound, .badge])
                 try? await Task.sleep(for: .seconds(1))
                 continue
             }
