@@ -194,11 +194,8 @@ final class ScreenTests: XCTestCase {
         let add = app.buttons["Add"].firstMatch
         XCTAssertTrue(add.waitForExistence(timeout: 10), "Nowhere to add a subscription by hand")
         XCTAssertFalse(add.isEnabled, "Add works without a name and a price")
-        for (index, text) in ["Gym", "25"].enumerated() {
-            let field = textFields.element(boundBy: index)
-            field.tap()
-            field.typeText(text)
-        }
+        enter("Gym", into: textFields.element(boundBy: 0))
+        enter("25", into: textFields.element(boundBy: 1))
         XCTAssertTrue(add.isEnabled, "Add doesn't work with a name and a price")
         pickRenewal()
         add.tap()
@@ -428,6 +425,19 @@ final class ScreenTests: XCTestCase {
 
         element("Next renewal").tap()
         XCTAssertTrue(calendar.waitForNonExistence(timeout: 5), "The calendar didn't close")
+    }
+
+    /// Checks what arrived and types it again if it has to. A simulator that
+    /// brings up its keyboard for the first time can drop a key.
+    private func enter(_ text: String, into field: XCUIElement) {
+        field.tap()
+        field.typeText(text)
+        func hasText() -> Bool { (field.value as? String ?? "").contains(text) }
+        if !hasText() {
+            print("\(walk): typed \(text), got \(field.value ?? "nothing")")
+            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: text.count) + text)
+        }
+        XCTAssertTrue(hasText(), "Typing \(text) left \(field.value ?? "nothing")")
     }
 
     /// Replaces the text in the alert on screen and saves it.
