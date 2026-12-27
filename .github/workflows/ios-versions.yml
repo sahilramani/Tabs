@@ -59,7 +59,6 @@ jobs:
         run: |
           xcrun simctl list runtimes
           UDID=$(./scripts/create-simulator.py "$DEVICE" "$IOS")
-          ./scripts/first-boot.sh "$UDID"
           xcrun simctl bootstatus "$UDID" -b
           echo "DESTINATION=platform=iOS Simulator,id=$UDID" >> "$GITHUB_ENV"
 
@@ -83,6 +82,17 @@ jobs:
       - name: Export screenshots
         if: ${{ !cancelled() && env.DESTINATION }}
         run: ./scripts/export-screens.py build/screens.xcresult build/screens
+
+      # Temporary: small copies in the log, to look at without the artifact.
+      - name: Print screenshots
+        if: ${{ !cancelled() && env.DESTINATION }}
+        run: |
+          cd build/screens
+          for image in *.jpeg *.png; do
+            [ -f "$image" ] || continue
+            sips -s format jpeg -s formatOptions 40 --resampleHeight 800 "$image" --out /tmp/small.jpg > /dev/null 2>&1 || continue
+            echo "SCREEN $image"; base64 -b 4000 -i /tmp/small.jpg; echo "SCREEN END"
+          done
 
       - name: Attach screenshots
         if: ${{ !cancelled() && env.DESTINATION }}

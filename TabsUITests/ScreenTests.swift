@@ -58,15 +58,11 @@ final class ScreenTests: XCTestCase {
     func testAccessibilitySize() { walkEveryScreen(.accessibility, .light) }
     func testLargestSize() { walkEveryScreen(.largest, .dark) }
 
-    #if compiler(>=6.4)
-    /// On iPhone Duo's inner display. Some simulators refuse to move the hinge
-    /// (iOS 27.1's does), so there, unfold it by hand first.
+    /// On iPhone Duo's inner display. No simulator up to iOS 27.2 lets a test
+    /// move its hinge, so unfold it by hand first.
     func testUnfolded() throws {
-        guard let hinge = XCUIDevice.shared.hinge else { throw XCTSkip("Only iPhone Duo unfolds") }
-        setAngle(.pi, of: hinge)
-        defer { setAngle(0, of: hinge) }
         launch(.standard)
-        try XCTSkipUnless(textAndControls().width > 600, "iPhone Duo is folded, and its hinge won't move")
+        try XCTSkipUnless(textAndControls().width > 600, "Only for an unfolded iPhone Duo")
 
         // Both displays are listed, and the one that is off captures black.
         display = XCUIScreen.screens.max { area(of: $0) < area(of: $1) } ?? .main
@@ -75,17 +71,10 @@ final class ScreenTests: XCTestCase {
         walkEveryScreen(.largest, .dark)
     }
 
-    private func setAngle(_ angle: CGFloat, of hinge: XCUIHinge) {
-        continueAfterFailure = true
-        XCTExpectFailure("This simulator can't move its hinge", strict: false) { hinge.angle = angle }
-        continueAfterFailure = false
-    }
-
     private func area(of screen: XCUIScreen) -> CGFloat {
         let size = screen.screenshot().image.size
         return size.width * size.height
     }
-    #endif
 
     private func walkEveryScreen(_ size: TextSize, _ appearance: XCUIDevice.Appearance) {
         XCUIDevice.shared.appearance = appearance
