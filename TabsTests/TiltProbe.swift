@@ -4,6 +4,7 @@
 //
 
 import UIKit
+import Vision
 import XCTest
 @testable import Tabs
 
@@ -79,13 +80,57 @@ final class TiltProbe: XCTestCase {
         }
     }
 
-    func testAngles() async throws {
-        let kinds: [(String, Int, (CGFloat) -> Data)] = [
+    private var kinds: [(String, Int, (CGFloat) -> Data)] {
+        [
             ("table wide 9", 9, { self.table(9, CGSize(width: 1680, height: 960), $0, font: 26) }),
             ("table page 20", 20, { self.table(20, CGSize(width: 1500, height: 2000), $0, font: 24) }),
             ("table dense 20", 20, { self.table(20, CGSize(width: 2000, height: 1000), $0, font: 24) }),
             ("list 8", 8, { self.list(8, CGSize(width: 1200, height: 1600), $0, font: 44) }),
         ]
+    }
+
+    /// The texts in a picture, the way LocalStatementScannerService reads them.
+    private func texts(in image: Data) throws -> [PositionedText] {
+        let size = try XCTUnwrap(UIImage(data: image)?.size)
+        let parts = PictureParts(aspect: size.height / size.width)
+        let requests = parts.frames.map { frame -> VNRecognizeTextRequest in
+            let request = VNRecognizeTextRequest()
+            request.recognitionLevel = .accurate
+            request.usesLanguageCorrection = false
+            request.regionOfInterest = CGRect(x: frame.minX, y: 1 - frame.maxY, width: frame.width, height: frame.height)
+                .intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
+            return request
+        }
+        try VNImageRequestHandler(data: image).perform(requests)
+        let found = requests.map { request in
+            (request.results ?? []).compactMap { found -> PositionedText? in
+                let width = found.topRight.x - found.topLeft.x
+                guard width > 0, let text = found.topCandidates(1).first?.string else { return nil }
+                let start = 1 - (found.topLeft.y + found.bottomLeft.y) / 2
+                let end = 1 - (found.topRight.y + found.bottomRight.y) / 2
+                return PositionedText(
+                    text: text, x: found.boundingBox.midX, y: (start + end) / 2, width: width,
+                    height: abs(found.topLeft.y - found.bottomLeft.y), slope: (end - start) / width
+                )
+            }
+        }
+        return parts.joined(found, by: RecurringChargeDetector().clarity)
+    }
+
+    /// Where each text is: x, y, width, height and slope, in 1/10000, and how it starts.
+    func testRaw() throws {
+        for (kind, _, picture) in kinds {
+            for degrees in [-5, -4, -3, -2, -1.5, -1, -0.5, 0, 0.5, 1, 1.5, 2, 3, 4, 5] as [CGFloat] {
+                let lines = try texts(in: picture(degrees)).map { text in
+                    [text.x, text.y, text.width, text.height, text.slope].map { String(Int(($0 * 10_000).rounded())) }
+                        .joined(separator: " ") + " " + text.text.prefix(6).replacingOccurrences(of: " ", with: "_")
+                }
+                print("RAW \(UIDevice.current.systemVersion) \(kind) at \(degrees)\n" + lines.joined(separator: "\n") + "\nEND")
+            }
+        }
+    }
+
+    func testAngles() async throws {
         for (kind, count, picture) in kinds {
             var total = 0, line = ""
             for degrees in [-5, -4, -3, -2, -1.5, -1, -0.5, 0, 0.5, 1, 1.5, 2, 3, 4, 5] as [CGFloat] {
