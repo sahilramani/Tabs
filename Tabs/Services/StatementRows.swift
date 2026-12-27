@@ -142,11 +142,14 @@ struct StatementRows {
 
     /// Turns a photo that was taken at an angle, so that the ends of a line are
     /// level again. Vision is a little off for each text, more so for a short
-    /// one, so half of them have to lean the same way.
+    /// one, and up to iOS 18 it finds some of them level in any photo. So most
+    /// have to lean the same way, and only those say how far.
     private static func leveled(_ texts: [PositionedText]) -> [PositionedText] {
-        let slopes = texts.filter { $0.width > 0.1 }.map(\.slope).sorted()
-        let half = slopes.dropFirst(slopes.count / 4).dropLast(slopes.count / 4)
-        guard let slope = median(slopes), let low = half.first, let high = half.last, low * high > 0 else { return texts }
+        let long = texts.filter { $0.width > 0.1 }
+        let leaning = Dictionary(grouping: long.filter { abs($0.slope) * $0.width > $0.height / 20 }) { $0.slope > 0 }
+        guard let most = leaning.values.max(by: { $0.count < $1.count }), most.count > long.count / 2,
+              let slope = median(most.map(\.slope))
+        else { return texts }
         return texts.map { text in
             var text = text
             text.y -= slope * text.x

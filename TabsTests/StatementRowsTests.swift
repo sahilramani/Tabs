@@ -135,12 +135,15 @@ final class StatementRowsTests: XCTestCase {
     func testPhotoAtAnAngle() {
         // The right end of a line is further down than the left end of the next.
         for slope in [-0.08, 0.08] {
-            assertEqual(charges(table.map { text in
-                var text = text
-                text.y += slope * text.x
-                text.slope = slope
-                return text
-            }), tableCharges)
+            // Up to iOS 18, Vision finds some of the texts level.
+            for level in [[], ["Description", "HULU 877-8244858 CA"]] {
+                assertEqual(charges(table.map { text in
+                    var text = text
+                    text.y += slope * text.x
+                    text.slope = level.contains(text.text) ? 0 : slope
+                    return text
+                }), tableCharges)
+            }
         }
     }
 
