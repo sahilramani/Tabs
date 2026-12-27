@@ -120,11 +120,34 @@ final class ScreenshotScanTests: XCTestCase {
         try await assertReadable("iCloud+", ["2.99"])
     }
 
-    /// Vision takes some of these for upside down.
-    func testAmountsThatAlsoReadUpsideDown() async throws {
+    /// Vision takes some of these for upside down when it reads the picture as
+    /// a whole.
+    func testNamesAndAmountsAreReadTheRightWayUp() async throws {
         for font in [nil, "HelveticaNeue-Medium", "ArialMT"] {
             try await assertReadable("Netflix", ["18.88", "6.36", "14.99", "19.99", "7.77", "3.14", "8.08", "9.99"], font: font)
         }
+    }
+
+    /// iOS can save all of a page that scrolls as one picture.
+    func testLongPicture() async throws {
+        try await assertReadable("Spotify", (1...40).map { "\($0).49" })
+    }
+
+    /// The camera stores a photo sideways, with a note on how it was held.
+    func testPhotoStoredSideways() async throws {
+        let screen = try XCTUnwrap(UIImage(data: picture("card.png")))
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let size = CGSize(width: screen.size.height, height: screen.size.width)
+        let sideways = UIGraphicsImageRenderer(size: size, format: format).image { context in
+            context.cgContext.translateBy(x: 0, y: size.height)
+            context.cgContext.rotate(by: -.pi / 2)
+            screen.draw(at: .zero)
+        }
+        let photo = UIImage(cgImage: try XCTUnwrap(sideways.cgImage), scale: 1, orientation: .right)
+        let found = try await charges(in: try XCTUnwrap(photo.jpegData(compressionQuality: 0.9)))
+        let expected = try await charges(in: "card.png")
+        XCTAssertEqual(found, expected)
     }
 
     // MARK: - A whole import

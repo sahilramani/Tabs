@@ -27,6 +27,7 @@ import Foundation
 // Sendable warnings without weakening our own concurrency safety.
 @preconcurrency import Vision
 import PDFKit
+import UIKit
 
 /// Errors surfaced to the UI. Each case maps to a friendly, user-facing message.
 enum StatementScanError: LocalizedError, Equatable {
@@ -123,47 +124,35 @@ final class LocalStatementScannerService {
     /// Runs `VNRecognizeTextRequest` in the background, and stops it when the
     /// task is cancelled.
     private func recognizeText(in image: Data) async throws -> [PositionedText] {
-        let request = Self.textRequest()
+        guard let size = UIImage(data: image)?.size, size.width > 0 else { throw StatementScanError.invalidImage }
+        let parts = PictureParts(aspect: size.height / size.width)
+        let requests = parts.frames.map(Self.textRequest)
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 DispatchQueue.global(qos: .userInitiated).async {
                     continuation.resume(with: Result {
                         // From the data, which also says which way up a photo is.
-                        let handler = VNImageRequestHandler(data: image)
-                        try handler.perform([request])
-                        return try (request.results ?? []).compactMap { found in
-                            try Self.string(of: found, in: handler).map { PositionedText($0, at: found) }
-                        }
+                        try VNImageRequestHandler(data: image).perform(requests)
+                        return parts.joined(requests.map { ($0.results ?? []).compactMap(PositionedText.init) })
                     })
                 }
             }
         } onCancel: {
-            request.cancel()
+            requests.forEach { $0.cancel() }
         }
     }
 
-    private static func textRequest() -> VNRecognizeTextRequest {
+    private static func textRequest(in frame: CGRect) -> VNRecognizeTextRequest {
         let request = VNRecognizeTextRequest()
         // `.accurate` is slower but far better for the small text on statements.
         request.recognitionLevel = .accurate
         // It corrects towards dictionary words, which merchants aren't:
         // "NETFLIX.COM" became "NETFLIX. COM".
         request.usesLanguageCorrection = false
-        return request
-    }
-
-    /// Vision takes one amount in a hundred for upside down, and "$18.88" comes
-    /// out as "88'8L$". It gets it right when it looks at that part alone.
-    private static func string(
-        of found: VNRecognizedTextObservation, in handler: VNImageRequestHandler
-    ) throws -> String? {
-        guard found.isUpsideDown else { return found.topCandidates(1).first?.string }
-        let request = textRequest()
-        let margin = -found.boundingBox.height / 4
-        request.regionOfInterest = found.boundingBox.insetBy(dx: margin, dy: margin)
+        // Vision measures from the bottom.
+        request.regionOfInterest = CGRect(x: frame.minX, y: 1 - frame.maxY, width: frame.width, height: frame.height)
             .intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
-        try handler.perform([request])
-        return request.results?.first?.topCandidates(1).first?.string
+        return request
     }
 
     // MARK: - 1b. PDF extraction (PDFKit)
@@ -260,25 +249,22 @@ final class LocalStatementScannerService {
     }
 }
 
-private extension VNRecognizedTextObservation {
-    /// Its corners are named the way it reads.
-    var isUpsideDown: Bool { topRight.x < topLeft.x }
-}
-
 private extension PositionedText {
-    /// Vision measures from the bottom left.
-    init(_ text: String, at found: VNRecognizedTextObservation) {
+    /// Vision measures from the bottom left, and names the corners of a text
+    /// the way it reads. What it takes for upside down comes out as nonsense.
+    init?(_ found: VNRecognizedTextObservation) {
+        let width = found.topRight.x - found.topLeft.x
+        guard width > 0, let text = found.topCandidates(1).first?.string else { return nil }
         let start = 1 - (found.topLeft.y + found.bottomLeft.y) / 2
         let end = 1 - (found.topRight.y + found.bottomRight.y) / 2
-        let length = found.topRight.x - found.topLeft.x
         self.init(
             // How Vision mostly reads the first letter of "iCloud+".
             text: text.replacingOccurrences(of: "i?¡", with: "i", options: .regularExpression),
             x: found.boundingBox.midX,
             y: (start + end) / 2,
-            width: abs(length),
+            width: width,
             height: abs(found.topLeft.y - found.bottomLeft.y),
-            slope: length == 0 ? 0 : (end - start) / length
+            slope: (end - start) / width
         )
     }
 }
