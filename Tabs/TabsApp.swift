@@ -58,22 +58,22 @@ struct TabsApp: App {
     }
 
     private var mainWindow: some View {
-            ContentView()
-                #if DEBUG
-                // Populate a demo dataset when launched with `--seed-demo`
-                // (used for App Store screenshots and UI tests). Never runs in
-                // Release; never touches a store that already has data.
-                .onAppear(perform: seedDemoDataIfRequested)
-                #endif
-                .alert(
-                    storeIssue?.title ?? "",
-                    isPresented: Binding(get: { storeIssue != nil }, set: { if !$0 { storeIssue = nil } }),
-                    presenting: storeIssue
-                ) { _ in
-                    Button("OK", role: .cancel) {}
-                } message: { issue in
-                    Text(issue.message)
-                }
+        ContentView()
+            #if DEBUG
+            // Populate a demo dataset when launched with `--seed-demo`
+            // (used for App Store screenshots and UI tests). Never runs in
+            // Release; never touches a store that already has data.
+            .onAppear(perform: seedDemoDataIfRequested)
+            #endif
+            .alert(
+                storeIssue?.title ?? "",
+                isPresented: Binding(get: { storeIssue != nil }, set: { if !$0 { storeIssue = nil } }),
+                presenting: storeIssue
+            ) { _ in
+                Button("OK", role: .cancel) {}
+            } message: { issue in
+                Text(issue.message)
+            }
     }
 
     #if DEBUG
