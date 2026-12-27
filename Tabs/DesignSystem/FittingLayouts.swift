@@ -32,6 +32,31 @@ struct FittingRow<Label: View, Value: View>: View {
     }
 }
 
+/// A settings-style row of text. The chevron says that a tap does something.
+struct ValueRow: View {
+    let label: String
+    let value: String
+    var hasChevron = false
+
+    var body: some View {
+        HStack {
+            FittingRow {
+                Text(label)
+                    .foregroundStyle(Theme.label)
+            } value: {
+                Text(value)
+                    .foregroundStyle(Theme.secondary)
+            }
+            if hasChevron {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Theme.tertiary)
+            }
+        }
+        .contentShape(Rectangle())
+    }
+}
+
 /// A message in the middle of the screen, such as an empty state, that scrolls
 /// when it is taller than the screen.
 ///

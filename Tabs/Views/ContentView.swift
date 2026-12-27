@@ -324,7 +324,8 @@ struct ContentView: View {
     private static let addButtonBarHeight: CGFloat = 104
 
     /// The add button, above rows that fade out on their way under it, so that
-    /// it never sits on top of a price.
+    /// it never sits on top of a price. The fade starts a little higher and is
+    /// complete halfway down the button.
     ///
     /// An overlay, because a `safeAreaInset` (iOS 18) and a `safeAreaBar`
     /// (iOS 26) keep the touches beside the button from the rows there.
@@ -340,7 +341,7 @@ struct ContentView: View {
                 .padding(.trailing, 20)
                 .padding(.bottom, 30)
         }
-        .frame(height: Self.addButtonBarHeight)
+        .frame(height: Self.addButtonBarHeight + 24)
         .opacity(isHidden ? 0 : 1)
         .animation(.easeInOut(duration: 0.2), value: isHidden)
     }
@@ -371,21 +372,28 @@ struct ContentView: View {
                 } description: {
                     Text("Scan a screenshot or import a PDF bank statement to find subscriptions — all processed privately on your device.")
                 } actions: {
-                    Button {
-                        isShowingImportSheet = true
-                    } label: {
-                        // The longest wording that fits on one line.
-                        ViewThatFits(in: .horizontal) {
-                            Label("Add Subscriptions", systemImage: "plus")
-                            Label("Add", systemImage: "plus")
+                    Group {
+                        Button {
+                            isShowingImportSheet = true
+                        } label: {
+                            // The longest wording that fits on one line.
+                            ViewThatFits(in: .horizontal) {
+                                Label("Add Subscriptions", systemImage: "plus")
+                                Label("Add", systemImage: "plus")
+                            }
                         }
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .accessibilityLabel("Add Subscriptions")
+                        .buttonStyle(.borderedProminent)
+                        .accessibilityLabel("Add Subscriptions")
 
-                    Label("Your data never leaves this phone", systemImage: "lock.shield")
-                        .font(.footnote)
-                        .foregroundStyle(Theme.accent)
+                        Label("Your data never leaves this phone", systemImage: "lock.shield")
+                            .font(.footnote)
+                            .foregroundStyle(Theme.accent)
+                    }
+                    // iOS 17 makes the whole message as wide as the widest of
+                    // these on one line, at large text wider than the screen.
+                    .containerRelativeFrame(.horizontal) { width, _ in
+                        width - 2 * Theme.Space.xxxl
+                    }
                 }
                 .padding(.bottom, hasAddButton ? Self.addButtonBarHeight : 0)
             }
@@ -799,6 +807,7 @@ struct ContentView: View {
     /// screenshots, without driving a real import:
     ///
     /// - `--seed-review` presents the review sheet with sample drafts.
+    /// - `--seed-nothing-found` presents it without any.
     /// - `--seed-import` presents the import sheet.
     /// - `--seed-detail` pushes the soonest-renewing active subscription,
     ///   so it needs `--seed-demo` (or a real store) to have anything to show.
@@ -811,9 +820,10 @@ struct ContentView: View {
             scanStatusText = "Reading your bank statements privately…"
             isScanning = true
         }
-        if arguments.contains("--seed-review"), reviewItem == nil {
+        let isNothingFound = arguments.contains("--seed-nothing-found")
+        if isNothingFound || arguments.contains("--seed-review"), reviewItem == nil {
             reviewItem = DraftsBox(
-                drafts: Self.demoReviewDrafts, source: "bank statements",
+                drafts: isNothingFound ? [] : Self.demoReviewDrafts, source: "bank statements",
                 statementCount: 3, sourceNoun: "statement"
             )
         }

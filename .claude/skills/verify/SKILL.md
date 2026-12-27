@@ -30,7 +30,7 @@ xcrun simctl io $UD screenshot out.png
 - `--seed-demo` only seeds an **empty** store; `simctl uninstall` first for a clean slate.
 - `--seed-review` presents the review sheet with demo drafts (add `--seed-demo` too if you want duplicates flagged). DEBUG builds only.
 - `--seed-import` presents the import sheet; `--seed-detail` pushes the soonest-renewing active subscription (pair it with `--seed-demo` so there is one). DEBUG builds only. Together with the two above, all four core screens can be captured without driving the UI — useful when Simulator control isn't available.
-- `--seed-scanning` shows the scan card without a scan running, `--seed-reminders-off` the banner for denied notifications, and `--in-memory` starts from an empty store that is never saved. DEBUG builds only.
+- `--seed-scanning` shows the scan card without a scan running, `--seed-nothing-found` the review after a scan without results, `--seed-reminders-off` the banner for denied notifications, and `--in-memory` starts from an empty store that is never saved. DEBUG builds only.
 - For one launch at a larger text size: `-UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL`.
 - iPhone Duo has two displays: `simctl io $UD screenshot --display=1` is the cover, `--display=3` the inner one. The one that is off captures black.
 - Design sources and the app-screens handoff live in `design/`; `design/screenshots/` are the mockups, `docs/screenshots/` the real captures published on the site.

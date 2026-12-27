@@ -101,6 +101,8 @@ struct SampleStatementsView: View {
                 .padding(.horizontal, 20)
                 .padding(.bottom, 12)
             }
+            // The list's own color, so the button doesn't sit on a white strip.
+            .background(Color(uiColor: .systemGroupedBackground))
             .navigationTitle("Sample statements")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

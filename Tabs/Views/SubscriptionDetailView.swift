@@ -142,6 +142,9 @@ struct SubscriptionDetailView: View {
             statusChip
         }
         .frame(maxWidth: .infinity)
+        // Otherwise the stack offers each text an equal share of the row's
+        // height, and the status can lose its second line.
+        .fixedSize(horizontal: false, vertical: true)
         .accessibilityElement(children: .combine)
     }
 
@@ -216,7 +219,7 @@ struct SubscriptionDetailView: View {
                 draftPrice = subscription.price
                 isShowingPriceAlert = true
             } label: {
-                valueRow("Price", value: subscription.formattedPrice, chevron: true)
+                ValueRow(label: "Price", value: subscription.formattedPrice, hasChevron: true)
             }
 
             // Recompute the renewal date in the setter so picking a new cycle
@@ -231,16 +234,11 @@ struct SubscriptionDetailView: View {
                     }
                 }
             } label: {
-                valueRow("Billing cycle", value: subscription.billingCycle.displayName, chevron: true)
+                ValueRow(label: "Billing cycle", value: subscription.billingCycle.displayName, hasChevron: true)
             }
 
-            DatePicker(
-                "Next renewal",
-                selection: $subscription.renewalDate,
-                in: Calendar.current.startOfDay(for: .now)...,
-                displayedComponents: .date
-            )
-            .tint(Theme.accent)
+            RenewalDatePicker(date: $subscription.renewalDate)
+                .tint(Theme.accent)
 
             Menu {
                 Picker("Reminder", selection: $subscription.reminderDaysBefore) {
@@ -249,7 +247,7 @@ struct SubscriptionDetailView: View {
                     }
                 }
             } label: {
-                valueRow("Reminder", value: Self.reminderLabel(subscription.reminderDaysBefore), chevron: true)
+                ValueRow(label: "Reminder", value: Self.reminderLabel(subscription.reminderDaysBefore), hasChevron: true)
             }
         } footer: {
             if subscription.billingCycle != .monthly {
@@ -266,24 +264,6 @@ struct SubscriptionDetailView: View {
         }
     }
 
-    private func valueRow(_ label: String, value: String, chevron: Bool) -> some View {
-        HStack {
-            FittingRow {
-                Text(label)
-                    .foregroundStyle(Theme.label)
-            } value: {
-                Text(value)
-                    .foregroundStyle(Theme.secondary)
-            }
-            if chevron {
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Theme.tertiary)
-            }
-        }
-        .contentShape(Rectangle())
-    }
-
     // MARK: - Provenance card
 
     /// Where this record came from: when it was first seen and the statement
@@ -291,22 +271,20 @@ struct SubscriptionDetailView: View {
     private var provenanceCard: some View {
         Section {
             if let firstCharge = subscription.charges.compactMap(\.date).min() {
-                valueRow(
-                    "First detected",
-                    value: firstCharge.formatted(.dateTime.month(.abbreviated).year()),
-                    chevron: false
+                ValueRow(
+                    label: "First detected",
+                    value: firstCharge.formatted(.dateTime.month(.abbreviated).year())
                 )
             } else {
-                valueRow(
-                    "Added",
-                    value: subscription.createdAt.formatted(.dateTime.month(.abbreviated).year()),
-                    chevron: false
+                ValueRow(
+                    label: "Added",
+                    value: subscription.createdAt.formatted(.dateTime.month(.abbreviated).year())
                 )
             }
 
             if !subscription.charges.isEmpty {
                 NavigationLink(value: Route.charges(of: subscription.id)) {
-                    valueRow("Matched charges", value: "\(subscription.charges.count)", chevron: false)
+                    ValueRow(label: "Matched charges", value: "\(subscription.charges.count)")
                         .monospacedDigit()
                 }
             }

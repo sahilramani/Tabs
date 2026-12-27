@@ -46,8 +46,12 @@ struct AddSubscriptionView: View {
                 Section("Subscription") {
                     HStack(spacing: Theme.Space.m) {
                         BrandAvatar(name: trimmedName.isEmpty ? "?" : trimmedName, size: 44)
-                        NameField(placeholder: "Name (e.g. Netflix)", name: $name)
-                            .textInputAutocapitalization(.words)
+                        // A placeholder doesn't wrap.
+                        NameField(
+                            placeholder: dynamicTypeSize.isAccessibilitySize ? "Name" : "Name (e.g. Netflix)",
+                            name: $name
+                        )
+                        .textInputAutocapitalization(.words)
                     }
                 }
 
@@ -63,24 +67,8 @@ struct AddSubscriptionView: View {
                         .multilineTextAlignment(dynamicTypeSize.isAccessibilitySize ? .leading : .trailing)
                     }
 
-                    Picker("Billing cycle", selection: $billingCycle) {
-                        ForEach(BillingCycle.allCases) { cycle in
-                            Text(cycle.displayName).tag(cycle)
-                        }
-                    }
-                    // Picking a cycle implies a different horizon; reset the
-                    // default date suggestion. (Runs before any manual tweak
-                    // matters much — the date field is right below.)
-                    .onChange(of: billingCycle) { _, newCycle in
-                        renewalDate = newCycle.nextRenewalDate()
-                    }
-
-                    DatePicker(
-                        "Next renewal",
-                        selection: $renewalDate,
-                        in: Calendar.current.startOfDay(for: .now)...,
-                        displayedComponents: .date
-                    )
+                    cycleRow
+                    RenewalDatePicker(date: $renewalDate)
                 } header: {
                     Text("Billing")
                 } footer: {
@@ -88,6 +76,12 @@ struct AddSubscriptionView: View {
                         Text("≈ \(CurrencyFormat.string(from: price * billingCycle.monthlyCostFactor)) / mo")
                     }
                 }
+            }
+            // Picking a cycle implies a different horizon; reset the
+            // default date suggestion. (Runs before any manual tweak
+            // matters much — the date field is right below.)
+            .onChange(of: billingCycle) { _, newCycle in
+                renewalDate = newCycle.nextRenewalDate()
             }
             .navigationTitle("Add Subscription")
             .navigationBarTitleDisplayMode(.inline)
@@ -100,6 +94,24 @@ struct AddSubscriptionView: View {
                         .disabled(!canSave)
                 }
             }
+        }
+    }
+
+    /// iOS 17 and 18 cut the chosen cycle off at accessibility text sizes. The
+    /// row from the detail screen puts it below the label instead.
+    @ViewBuilder
+    private var cycleRow: some View {
+        let picker = Picker("Billing cycle", selection: $billingCycle) {
+            ForEach(BillingCycle.allCases) { cycle in
+                Text(cycle.displayName).tag(cycle)
+            }
+        }
+        if dynamicTypeSize.isAccessibilitySize {
+            Menu { picker } label: {
+                ValueRow(label: "Billing cycle", value: billingCycle.displayName, hasChevron: true)
+            }
+        } else {
+            picker
         }
     }
 

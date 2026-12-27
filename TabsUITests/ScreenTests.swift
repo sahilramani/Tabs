@@ -52,6 +52,11 @@ final class ScreenTests: XCTestCase {
         continueAfterFailure = false
     }
 
+    /// Here, so that a walk which stops halfway still reports what it saw.
+    override func tearDown() async throws {
+        XCTAssertEqual(faults, [])
+    }
+
     // MARK: - Every screen
 
     func testStandardLight() { walkEveryScreen(.standard) }
@@ -121,14 +126,16 @@ final class ScreenTests: XCTestCase {
         capture("evidence")
         app.buttons["Cancel"].firstMatch.tap()
 
+        launch(size, "--seed-nothing-found")
+        XCTAssertTrue(element("No subscriptions detected").waitForExistence(timeout: 10))
+        capture("nothing-found")
+
         launch(size, "--seed-demo", "--seed-reminders-off")
         capture("reminders-off", pages: 1)
 
         launch(size, "--seed-demo", "--seed-scanning")
         capture("scanning", pages: 1)
         XCTAssertTrue(app.buttons["Cancel"].firstMatch.isHittable, "A scan can't be cancelled at \(walk)")
-
-        XCTAssertEqual(faults, [])
     }
 
     /// Each size makes the empty message a different height, and at some of
