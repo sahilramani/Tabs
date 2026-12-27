@@ -379,7 +379,7 @@ struct ContentView: View {
                         .buttonStyle(.borderedProminent)
                         .accessibilityLabel("Add Subscriptions")
 
-                        Label("Your data never leaves this phone", systemImage: "lock.shield")
+                        Label("Your data never leaves this iPhone", systemImage: "lock.shield")
                             .font(.footnote)
                             .foregroundStyle(Theme.accent)
                     }

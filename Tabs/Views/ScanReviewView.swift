@@ -274,15 +274,15 @@ private struct CandidateCard: View {
                 NameField(placeholder: "Name", name: $draft.name, editingColor: Theme.accent)
             }
 
-            TextField(
-                "Price",
-                value: $draft.price,
-                format: .currency(code: draft.currencyCode ?? CurrencyFormat.code)
+            PriceField(
+                placeholder: "Price",
+                // Without a number in the field, the price stays what it was.
+                price: Binding { draft.price } set: { draft.price = $0 ?? draft.price },
+                currencyCode: draft.currencyCode ?? CurrencyFormat.code
             )
             .font(.body.weight(.bold))
             .monospacedDigit()
             .foregroundStyle(Theme.label)
-            .keyboardType(.decimalPad)
             .multilineTextAlignment(isStacked ? .leading : .trailing)
             .fixedSize(horizontal: !isStacked, vertical: true)
             .padding(.leading, isStacked ? 38 : 0)   // aligns under the name

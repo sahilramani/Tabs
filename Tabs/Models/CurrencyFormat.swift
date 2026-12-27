@@ -23,4 +23,10 @@ enum CurrencyFormat {
     static func string(from amount: Decimal, code: String? = nil) -> String {
         amount.formatted(.currency(code: code ?? deviceCode))
     }
+
+    /// The amount in a string that `string(from:code:)` made or a person
+    /// typed, with or without the symbol, or `nil` when it isn't a number.
+    static func amount(in string: String, code: String? = nil) -> Decimal? {
+        try? Decimal(string, format: .currency(code: code ?? deviceCode))
+    }
 }

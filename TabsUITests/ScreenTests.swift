@@ -200,6 +200,36 @@ final class ScreenTests: XCTestCase {
         )
     }
 
+    /// Several screenshots at once, from the photo library:
+    /// `xcrun simctl addmedia booted TabsTests/Screens/{card,days,search}.png`
+    func testImportScreenshots() throws {
+        walk = "screenshots"
+        launch(.standard)
+        choose("Scan a screenshot")
+
+        let today = Date.now.formatted(.dateTime.month(.wide).day().locale(Locale(identifier: "en_US")))
+        let pictures = app.images.matching(NSPredicate(format: "label CONTAINS %@", today))
+        guard pictures.element(boundBy: 2).waitForExistence(timeout: 30) else {
+            throw XCTSkip("The three screenshots weren't added to the photo library today")
+        }
+        for index in 0..<3 { pictures.element(boundBy: index).tap() }
+        app.buttons.matching(NSPredicate(format: "label IN {'Add', 'Done'}")).firstMatch.tap()
+
+        // Netflix and Spotify are in more than one of them.
+        let save = app.buttons["Save 2 subscriptions"]
+        XCTAssertTrue(
+            save.waitForExistence(timeout: 60),
+            "The review doesn't have two subscriptions selected. On screen: \(app.debugDescription)"
+        )
+        XCTAssertTrue(element("from 3 screenshots").exists, "Not all three screenshots were read")
+        capture("review", pages: 2)
+        save.tap()
+        allowNotifications()
+        XCTAssertTrue(
+            element("across 2 active subscriptions").waitForExistence(timeout: 10), "Home doesn't show what was saved"
+        )
+    }
+
     /// A subscription typed in by hand ends up on the list.
     ///
     /// The name makes it run after the test above, which answers the question

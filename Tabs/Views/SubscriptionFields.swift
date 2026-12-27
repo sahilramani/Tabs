@@ -39,7 +39,6 @@ struct PriceRow: View {
     var currencyCode = CurrencyFormat.code
     var startsEditing = false
 
-    @FocusState private var isFocused: Bool
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     /// The field gets its own line at accessibility text sizes. One layout
@@ -53,14 +52,13 @@ struct PriceRow: View {
     var body: some View {
         layout {
             Text("Price")
-            TextField(
-                CurrencyFormat.string(from: 9.99, code: currencyCode),
-                value: $price,
-                format: .currency(code: currencyCode)
+            PriceField(
+                placeholder: CurrencyFormat.string(from: 9.99, code: currencyCode),
+                price: $price,
+                currencyCode: currencyCode,
+                startsEditing: startsEditing
             )
-            .keyboardType(.decimalPad)
             .multilineTextAlignment(dynamicTypeSize.isAccessibilitySize ? .leading : .trailing)
-            .focused($isFocused, startsEditing: startsEditing)
         }
     }
 }

@@ -1,13 +1,13 @@
 name: Scratch
 
-# Temporary: whether typing a price right after a start loses a digit on iOS 26.5. Removed before merging.
+# Temporary: typing a price right after a start on iOS 26.5, in the old field and in the new one. Removed before merging.
 
 on:
   pull_request:
     paths: [ .github/workflows/scratch.yml ]
 
 concurrency:
-  group: scratch-11-${{ github.ref }}
+  group: scratch-12-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:

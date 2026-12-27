@@ -1,6 +1,6 @@
 import XCTest
 
-/// Temporary: "25" typed as a price ended up as $2.00 twice, each time right after Tabs started. Does that take a robot?
+/// Temporary: "25" typed as a price ended up as $2.00 now and then, right after Tabs started. The field Tabs had until now, and the new one, in turns.
 @MainActor
 final class TypingTests: XCTestCase {
     private let app = XCUIApplication()
@@ -12,36 +12,44 @@ final class TypingTests: XCTestCase {
             ("a second later", { Thread.sleep(forTimeInterval: 1); $0.typeText("25") }),
             ("key by key", { _ in for key in ["2", "5"] { self.app.keys[key].firstMatch.tap() } }),
         ]
-        var wrong = [[String]](repeating: [], count: ways.count)
-        let times = 12
-        for _ in 1...times {
-            for (index, way) in ways.enumerated() {
-                app.launchArguments = ["--in-memory"]
-                app.launch()
-                app.buttons.matching(NSPredicate(format: "label ==[c] 'Add subscriptions'")).firstMatch.tap()
-                Thread.sleep(forTimeInterval: 1)
-                app.buttons.matching(NSPredicate(format: "label CONTAINS 'Add manually'")).firstMatch.tap()
-                let fields = app.descendants(matching: .any).matching(NSPredicate(
-                    format: "elementType == %d OR elementType == %d",
-                    XCUIElement.ElementType.textField.rawValue, XCUIElement.ElementType.textView.rawValue
-                ))
-                let name = fields.element(boundBy: 0), price = fields.element(boundBy: 1)
-                XCTAssertTrue(name.waitForExistence(timeout: 20))
-                name.tap()
-                name.typeText("Gym")
-                price.tap()
-                way.1(price)
-                let atOnce = value(of: price)
-                Thread.sleep(forTimeInterval: 1)
-                let later = value(of: price)
-                if atOnce != "25" || later != "25" {
-                    let hasCursor = price.value(forKey: "hasKeyboardFocus") as? Bool ?? false
-                    wrong[index].append("\(atOnce), then \(later), name \(value(of: name)), cursor \(hasCursor)")
+        var wrong: [String: [String]] = [:]
+        let times = 15
+        for number in 1...times {
+            for (label, type) in ways {
+                for version in ["old", "new"] {
+                    app.launchArguments = ["--in-memory", "--\(version)"]
+                    app.launch()
+                    app.buttons.matching(NSPredicate(format: "label ==[c] 'Add subscriptions'")).firstMatch.tap()
+                    Thread.sleep(forTimeInterval: 1)
+                    app.buttons.matching(NSPredicate(format: "label CONTAINS 'Add manually'")).firstMatch.tap()
+                    let fields = app.descendants(matching: .any).matching(NSPredicate(
+                        format: "elementType == %d OR elementType == %d",
+                        XCUIElement.ElementType.textField.rawValue, XCUIElement.ElementType.textView.rawValue
+                    ))
+                    let name = fields.element(boundBy: 0), price = fields.element(boundBy: 1)
+                    XCTAssertTrue(name.waitForExistence(timeout: 20))
+                    name.tap()
+                    name.typeText("Gym")
+                    price.tap()
+                    type(price)
+                    Thread.sleep(forTimeInterval: 0.5)
+                    let typed = value(of: price)
+                    if typed != "25" {
+                        print("TYPING \(Date.now.formatted(.iso8601.time(includingFractionalSeconds: false))) \(version) \(label) \(number): \(typed)")
+                        wrong["\(version), \(label)", default: []].append(typed)
+                    }
+                    // Editing ends, and it is a price.
+                    name.tap()
+                    let shown = value(of: price)
+                    if typed == "25", shown != "$25.00" { wrong["\(version), shown", default: []].append(shown) }
                 }
             }
         }
-        for (index, way) in ways.enumerated() {
-            print("TYPING 25 \(way.0): \(wrong[index].count) of \(times) wrong \(wrong[index])")
+        for version in ["old", "new"] {
+            for (label, _) in ways + [("shown", { _ in })] {
+                let all = wrong["\(version), \(label)"] ?? []
+                print("TYPING RESULT \(version), \(label): \(all.count) of \(times) wrong \(all)")
+            }
         }
     }
 

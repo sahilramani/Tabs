@@ -145,8 +145,39 @@ for variant in VARIANTS:
         show("PROBE FAILED", variant, repr(error))
 if os.environ.get("TYPING"):
     shutil.copy(".github/scratch/TypingTests.swift", "TabsUITests/")
+    # The field from before beside the new one, and a record of what each does.
+    field = "Tabs/Views/PriceField.swift"
+    replace(field, "import SwiftUI\n", '''import os
+import SwiftUI
+
+private let record = Logger(subsystem: "typing", category: "price")
+''')
+    replace(field, '''    var body: some View {
+        TextField(placeholder, text: $text)
+''', '''    var body: some View {
+        if ProcessInfo.processInfo.arguments.contains("--old") {
+            TextField(placeholder, value: $price, format: .currency(code: currencyCode))
+                .keyboardType(.decimalPad)
+                .focused($isFocused, startsEditing: startsEditing)
+                .onAppear { record.log("old appears") }
+                .onDisappear { record.log("old disappears") }
+                .onChange(of: price) { record.log("old price \\(price.map { "\\($0)" } ?? "none", privacy: .public)") }
+                .onChange(of: isFocused) { record.log("old focus \\(isFocused, privacy: .public)") }
+        } else {
+            new
+                .onAppear { record.log("new appears") }
+                .onDisappear { record.log("new disappears") }
+                .onChange(of: text) { record.log("new text \\(text, privacy: .public)") }
+                .onChange(of: isFocused) { record.log("new focus \\(isFocused, privacy: .public)") }
+        }
+    }
+
+    private var new: some View {
+        TextField(placeholder, text: $text)
+''')
+    show(pathlib.Path(field).read_text())
     if build():
-        for label, load in [("", 0), ("-busy", (os.cpu_count() or 3) + 1)]:
+        for label, load in [("", 0)]:
             busy = [subprocess.Popen(["yes"], stdout=subprocess.DEVNULL) for _ in range(load)]
             started = time.time()
             lines = test("TypingTests/testTyping", f"build/typing{label}.xcresult")
@@ -155,6 +186,9 @@ if os.environ.get("TYPING"):
             show(f"RESULT typing{label} in {time.time() - started:.0f} s, {os.cpu_count()} cores",
                  *[l[:900] for l in lines if l.startswith("TYPING") or "error: -[" in l or re.match(r"Test Case .*(passed|failed)", l)],
                  sep="\n  ")
+        events = subprocess.run(["xcrun", "simctl", "spawn", UDID, "log", "show", "--style", "compact", "--last", "60m",
+                                 "--predicate", 'subsystem == "typing"'], capture_output=True, text=True).stdout
+        show("=== what the fields did", *[re.sub(r" (Df|Db|I|E) .*\[typing:price\]", "", l)[:160] for l in events.splitlines()], sep="\n  ")
 hangs = pathlib.Path("/tmp/hangs.txt")
 show("=== hangs", hangs.read_text() if hangs.exists() else "none")
 crashes()

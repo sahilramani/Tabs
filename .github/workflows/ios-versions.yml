@@ -60,6 +60,8 @@ jobs:
           xcrun simctl list runtimes
           UDID=$(./scripts/create-simulator.py "$DEVICE" "$IOS")
           xcrun simctl bootstatus "$UDID" -b
+          # For the import of screenshots.
+          xcrun simctl addmedia "$UDID" TabsTests/Screens/{card,days,search}.png
           echo "DESTINATION=platform=iOS Simulator,id=$UDID" >> "$GITHUB_ENV"
 
       - name: Unit tests
