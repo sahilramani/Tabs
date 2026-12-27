@@ -5,8 +5,8 @@ UDID, TESTS, PLAIN = os.environ["UDID"], os.environ["TESTS"].split(), os.environ
 COMMON = ["-scheme", "TabsUITests", "-destination", f"id={UDID}", "-derivedDataPath", "build/DerivedData"]
 
 
-def show(*parts):
-    print(*parts, flush=True)
+def show(*parts, sep=" "):
+    print(*parts, sep=sep, flush=True)
 
 
 def build():

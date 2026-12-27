@@ -28,28 +28,28 @@ jobs:
             device: iPhone SE (3rd generation)
             runner: macos-15
             xcode: '26.3'
-            tests: testStandardLight:1 testStandardDark:1 testXXXLarge:1 testAccessibilitySize:1 testLargestSize:1
+            tests: testStandardLight:1 testStandardDark:1 testXXXLarge:1 testAccessibilitySize:1 testLargestSize:1 testEmptyHomeScrollsAtLargeSizes:1
           - name: '18.6'
             ios: '18.6'
             device: iPhone SE (3rd generation)
             runner: macos-15
             xcode: '26.3'
             plain: 'true'
-            tests: testScreensCloseWhenDone:2 testRowsBesideTheAddButton:1 testPullingASheetPicksNothing:1 testXXXLarge:1 testAccessibilitySize:1 testLargestSize:1
+            tests: testScreensCloseWhenDone:2 testRowsBesideTheAddButton:1 testPullingASheetPicksNothing:1 testStandardLight:1 testStandardDark:1 testXXXLarge:1 testAccessibilitySize:1 testLargestSize:1 testEmptyHomeScrollsAtLargeSizes:1
           - name: '26.5'
             ios: '26.5'
             device: iPhone 17 Pro
             runner: macos-26
             xcode: '26.6'
             plain: 'true'
-            tests: testScreensCloseWhenDone:2 testRowsBesideTheAddButton:1 testPullingASheetPicksNothing:1 testStandardDark:1 testLargestSize:1
+            tests: testScreensCloseWhenDone:2 testRowsBesideTheAddButton:1 testPullingASheetPicksNothing:1 testStandardLight:1 testStandardDark:1 testXXXLarge:1 testAccessibilitySize:1 testLargestSize:1 testEmptyHomeScrollsAtLargeSizes:1
           - name: iPhone Duo
             ios: '27.2'
             device: iPhone Duo
             runner: xcode-27
             xcode: '27.3'
             plain: 'true'
-            tests: testRowsBesideTheAddButton:1 testPullingASheetPicksNothing:1 testStandardLight:1 testXXXLarge:1 testAccessibilitySize:1 testLargestSize:1
+            tests: testScreensCloseWhenDone:1 testRowsBesideTheAddButton:1 testPullingASheetPicksNothing:1 testStandardLight:1 testStandardDark:1 testXXXLarge:1 testAccessibilitySize:1 testLargestSize:1 testEmptyHomeScrollsAtLargeSizes:1
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     steps:
