@@ -33,6 +33,10 @@ def run(name, times, label=""):
     ended = [l for l in lines if re.match(r"Test Case .*(passed|failed|skipped) \(", l)]
     passed = sum(" passed (" in l for l in ended)
     show(f"RESULT {name}{label}: {passed} of {times} passed in {time.time() - started:.0f} s")
+    # What VoiceOver gets of the date.
+    for number, line in enumerate(lines):
+        if line.startswith("DATE "):
+            show(*["  " + l.strip()[:200] for l in lines[number:number + 9] if re.search("^DATE|DatePicker,|Button,|Other,", l.strip())], sep="\n")
     if passed == int(times):
         return
     if not ended:
@@ -105,6 +109,11 @@ def probe(variant):
 
 
 if TESTS:
+    mark = "            // The renewal date: the largest text barely has the room, and from\n"
+    replace("TabsUITests/ScreenTests.swift", mark, """            if page == 1, screen == "detail" || screen == "add", app.datePickers.firstMatch.exists {
+                print("DATE \\(walk) \\(screen): \\(app.datePickers.firstMatch.debugDescription)")
+            }
+""" + mark)
     if not build():
         sys.exit(1)
     for spec in TESTS:

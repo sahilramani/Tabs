@@ -1,13 +1,13 @@
 name: Scratch
 
-# Temporary: runs what failed or changed since 9ea219a again. Removed before merging.
+# Temporary: runs what changed since 4aab37c again. Removed before merging.
 
 on:
   pull_request:
     paths: [ .github/workflows/scratch.yml ]
 
 concurrency:
-  group: scratch-${{ github.ref }}
+  group: scratch-2-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -22,34 +22,38 @@ jobs:
             device: iPhone 17 Pro
             runner: macos-26
             xcode: '26.6'
-            variants: 6d0e9603b1654e60fe28efc623e0e7ab39e1ec28:4
-            plain: '2'
-            tests: testScreensCloseWhenDone:4 testPullingASheetPicksNothing:3 testRowsBesideTheAddButton:1 testStandardLight:1 testStandardDark:1 testXXXLarge:1 testAccessibilitySize:1 testLargestSize:1 testEmptyHomeScrollsAtLargeSizes:1 testImportAndSave:1 testReturnEndsEditing:1
+            tests: testImportAndSave:1 testManualEntry:2 testMakingChanges:2 testStandardLight:1 testStandardDark:1 testXXXLarge:1 testAccessibilitySize:1 testLargestSize:1 testRowsBesideTheAddButton:1
           - name: 'iPhone Duo'
             ios: '27.2'
             device: iPhone Duo
             runner: xcode-27
             xcode: '27.3'
-            plain: '3'
-            tests: testPullingASheetPicksNothing:5 testScreensCloseWhenDone:2 testRowsBesideTheAddButton:1 testStandardLight:1 testStandardDark:1 testXXXLarge:1 testAccessibilitySize:1 testLargestSize:1 testEmptyHomeScrollsAtLargeSizes:1 testImportAndSave:1 testReturnEndsEditing:1
+            tests: testImportAndSave:1 testManualEntry:2 testMakingChanges:2 testStandardLight:1 testStandardDark:1 testXXXLarge:1 testAccessibilitySize:1 testLargestSize:1 testRowsBesideTheAddButton:1
           - name: '27.3'
             ios: '27.3'
             device: iPhone 18 Pro
             runner: xcode-27
             xcode: '27.3'
-            tests: testScreensCloseWhenDone:2 testPullingASheetPicksNothing:2 testRowsBesideTheAddButton:1 testStandardLight:1 testStandardDark:1 testXXXLarge:1 testAccessibilitySize:1 testLargestSize:1 testEmptyHomeScrollsAtLargeSizes:1 testImportAndSave:1 testReturnEndsEditing:1
+            tests: testImportAndSave:1 testManualEntry:2 testMakingChanges:2 testStandardLight:1 testStandardDark:1 testXXXLarge:1 testAccessibilitySize:1 testLargestSize:1 testRowsBesideTheAddButton:1
           - name: '18.6'
             ios: '18.6'
             device: iPhone SE (3rd generation)
             runner: macos-15
             xcode: '26.3'
-            tests: testScreensCloseWhenDone:3 testPullingASheetPicksNothing:1 testImportAndSave:2 testReturnEndsEditing:2 testStandardLight:1 testStandardDark:1 testXXXLarge:1 testAccessibilitySize:1 testLargestSize:1
+            tests: testImportAndSave:1 testManualEntry:2 testMakingChanges:2 testStandardLight:1 testStandardDark:1 testXXXLarge:1 testAccessibilitySize:1 testLargestSize:1
+          # The smallest screen with the current design.
+          - name: 'SE 26.5'
+            ios: '26.5'
+            device: iPhone SE (3rd generation)
+            runner: macos-26
+            xcode: '26.6'
+            tests: testLargestSize:1 testAccessibilitySize:1 testXXXLarge:1 testStandardLight:1
           - name: '17.5'
             ios: '17.5'
             device: iPhone SE (3rd generation)
             runner: macos-15
             xcode: '26.3'
-            tests: testScreensCloseWhenDone:3 testPullingASheetPicksNothing:1 testImportAndSave:3 testReturnEndsEditing:3 testStandardLight:1 testStandardDark:1 testXXXLarge:1 testAccessibilitySize:1 testLargestSize:1
+            tests: testImportAndSave:1 testManualEntry:2 testMakingChanges:2 testStandardLight:1 testStandardDark:1 testXXXLarge:1 testAccessibilitySize:1 testLargestSize:1
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
     steps:
