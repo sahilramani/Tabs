@@ -650,9 +650,12 @@ struct ContentView: View {
         let isLarge = dynamicTypeSize.isAccessibilitySize
         return VStack(spacing: Theme.Space.l) {
             VStack(spacing: Theme.Space.l) {
-                ProgressView()
-                    .controlSize(.large)
-                    .tint(Theme.accent)
+                // The largest text has no room for this and the bar below.
+                if !isLarge || scanCount == nil {
+                    ProgressView()
+                        .controlSize(.large)
+                        .tint(Theme.accent)
+                }
 
                 Text(scanStatusText.isEmpty ? "Reading your statement privately…" : scanStatusText)
                     .font(.tabsSubhead)
