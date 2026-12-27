@@ -1,3 +1,4 @@
+"""Counts why each view's body ran again, per launch, from SwiftUI's own log."""
 import collections, json, sys
 names, counts = {}, collections.defaultdict(collections.Counter)
 for line in sys.stdin:
@@ -12,5 +13,5 @@ for line in sys.stdin:
         counts[pid][message] += 1
 for pid, counter in counts.items():
     print(names.get(pid, pid))
-    for message, count in counter.most_common(10):
-        print(f"  {count:7} {message}")
+    for message, count in counter.most_common(7):
+        print(f"  {count:7} {message[:260]}")
