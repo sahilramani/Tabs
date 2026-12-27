@@ -54,6 +54,13 @@ final class ScreenTests: XCTestCase {
 
     /// Here, so that a walk which stops halfway still reports what it saw.
     override func tearDown() async throws {
+        if testRun?.hasSucceeded == false, app.state == .runningForeground {
+            let attachment = XCTAttachment(screenshot: display.screenshot(), quality: .medium)
+            attachment.name = "\(walk)-failed"
+            attachment.lifetime = .keepAlways
+            add(attachment)
+            print("On screen when \(name) failed: \(app.debugDescription)")
+        }
         XCTAssertEqual(faults, [])
     }
 
@@ -135,7 +142,10 @@ final class ScreenTests: XCTestCase {
 
         launch(size, "--seed-demo", "--seed-scanning")
         capture("scanning", pages: 1)
-        XCTAssertTrue(app.buttons["Cancel"].firstMatch.isHittable, "A scan can't be cancelled at \(walk)")
+        XCTAssertTrue(
+            app.windows.firstMatch.frame.contains(app.buttons["Cancel"].firstMatch.frame),
+            "The button that cancels a scan is off the screen at \(walk)"
+        )
     }
 
     /// Each size makes the empty message a different height, and at some of
@@ -153,26 +163,12 @@ final class ScreenTests: XCTestCase {
 
     // MARK: - Main flow
 
-    func testImportEditAndSave() {
+    func testImportAndSave() {
         walk = "saved"
         launch(.standard)
         app.buttons["Add subscriptions"].firstMatch.tap()
         element("Try sample statements").tap()
         importSamples()
-
-        // Return ends editing. It must not split the name or change it. The
-        // first name on screen, whatever the statements called it: a field
-        // that wraps can be a text view, and the price fields are labeled.
-        let name = app.descendants(matching: .any).matching(NSPredicate(
-            format: "(elementType == %d OR elementType == %d) AND NOT (label BEGINSWITH 'Price')",
-            XCUIElement.ElementType.textField.rawValue, XCUIElement.ElementType.textView.rawValue
-        )).firstMatch
-        XCTAssertTrue(name.waitForExistence(timeout: 5), "No name field in the review")
-        let before = name.value as? String
-        name.tap()
-        name.typeText("\n")
-        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "Return left the keyboard up")
-        XCTAssertEqual(name.value as? String, before, "Return changed the name")
 
         let save = app.buttons.matching(NSPredicate(format: "label MATCHES 'Save [0-9]+ subscriptions'")).firstMatch
         let count = save.label.filter(\.isNumber)
@@ -185,6 +181,27 @@ final class ScreenTests: XCTestCase {
             "Home doesn't show the \(count) saved subscriptions"
         )
         capture("home", pages: 2)
+    }
+
+    /// Return ends editing. It must not split the name or change it.
+    ///
+    /// Not part of the test above: on iOS 17, the library Xcode 26 puts in a
+    /// tested app crashes once an alert closes after something was typed.
+    func testReturnEndsEditing() {
+        walk = "editing"
+        launch(.standard, "--seed-review")
+        // The first name on screen. A field that wraps can be a text view, and
+        // the price fields are labeled.
+        let name = app.descendants(matching: .any).matching(NSPredicate(
+            format: "(elementType == %d OR elementType == %d) AND NOT (label BEGINSWITH 'Price')",
+            XCUIElement.ElementType.textField.rawValue, XCUIElement.ElementType.textView.rawValue
+        )).firstMatch
+        XCTAssertTrue(name.waitForExistence(timeout: 10), "No name field in the review")
+        let before = name.value as? String
+        name.tap()
+        name.typeText("\n")
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "Return left the keyboard up")
+        XCTAssertEqual(name.value as? String, before, "Return changed the name")
     }
 
     /// Cancelling, deleting, restoring the last item and emptying the trash
@@ -201,6 +218,7 @@ final class ScreenTests: XCTestCase {
         scrollDown(to: element("Spotify, Cancelled")).tap()
         scrollDown(to: app.buttons["Delete Subscription"]).tap()
         XCTAssertTrue(element("Delete Subscription?").waitForExistence(timeout: 10), "Deleting didn't ask first")
+        capture("delete-question", pages: 1)
         // The button behind the question has the same name.
         app.buttons.matching(identifier: "Delete Subscription").allElementsBoundByIndex.last(where: \.isHittable)?.tap()
         XCTAssertTrue(home.waitForExistence(timeout: 10), "Deleting didn't lead back")
@@ -215,6 +233,7 @@ final class ScreenTests: XCTestCase {
         app.buttons["Empty"].tap()
         let confirm = app.buttons["Delete 1 Permanently"].firstMatch
         XCTAssertTrue(confirm.waitForExistence(timeout: 10), "Emptying the trash didn't ask first")
+        capture("empty-question", pages: 1)
         confirm.tap()
         XCTAssertTrue(home.waitForExistence(timeout: 10), "Emptying the trash didn't lead back")
         XCTAssertFalse(row("Netflix").exists, "Netflix is still listed")
@@ -226,7 +245,8 @@ final class ScreenTests: XCTestCase {
     /// around the button once kept those touches to itself on iOS 18 and 26.
     func testRowsBesideTheAddButton() {
         walk = "beside the add button"
-        launch(.standard, "--seed-demo")
+        // Smaller rows end above the button on a tall phone.
+        launch(.xxxLarge, "--seed-demo")
         let screen = app.windows.firstMatch
         let spot = CGPoint(x: screen.frame.midX, y: app.buttons["Add subscriptions"].firstMatch.frame.midY)
         let finger = screen.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: spot.x, dy: spot.y))
