@@ -18,7 +18,7 @@ final class TypingTests: XCTestCase {
             for (index, way) in ways.enumerated() {
                 app.launchArguments = ["--in-memory"]
                 app.launch()
-                app.buttons["Add subscriptions"].firstMatch.tap()
+                app.buttons.matching(NSPredicate(format: "label ==[c] 'Add subscriptions'")).firstMatch.tap()
                 Thread.sleep(forTimeInterval: 1)
                 app.buttons.matching(NSPredicate(format: "label CONTAINS 'Add manually'")).firstMatch.tap()
                 let fields = app.descendants(matching: .any).matching(NSPredicate(

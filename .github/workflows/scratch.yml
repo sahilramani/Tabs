@@ -1,13 +1,13 @@
 name: Scratch
 
-# Temporary: the sheet for the name and the price, and the calendar at large text. Removed before merging.
+# Temporary: whether typing a price right after a start loses a digit on iOS 26.5. Removed before merging.
 
 on:
   pull_request:
     paths: [ .github/workflows/scratch.yml ]
 
 concurrency:
-  group: scratch-10-${{ github.ref }}
+  group: scratch-11-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -17,54 +17,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: '18.6'
-            ios: '18.6'
-            device: iPhone SE (3rd generation)
-            runner: macos-15
-            xcode: '26.3'
-            tests: 'testMakingChanges:3 testXXXLarge:1 testAccessibilitySize:1 testLargestSize:1 testManualEntry:1'
-            delayed: '2'
-            typing: ''
-          - name: '17.5'
-            ios: '17.5'
-            device: iPhone SE (3rd generation)
-            runner: macos-15
-            xcode: '26.3'
-            tests: 'testImportAndSave:1 testMakingChanges:3 testXXXLarge:1 testAccessibilitySize:1 testLargestSize:1 testManualEntry:1'
-            delayed: '2'
-            typing: ''
-          - name: 'SE 26.5'
-            ios: '26.5'
-            device: iPhone SE (3rd generation)
-            runner: macos-26
-            xcode: '26.6'
-            tests: 'testMakingChanges:3 testXXXLarge:1 testAccessibilitySize:1 testLargestSize:1 testStandardLight:1 testManualEntry:2'
-            delayed: ''
-            typing: ''
-          - name: '27.3'
-            ios: '27.3'
-            device: iPhone 18 Pro
-            runner: xcode-27
-            xcode: '27.3'
-            tests: 'testMakingChanges:3 testXXXLarge:1 testAccessibilitySize:1 testLargestSize:1 testStandardLight:1 testManualEntry:1'
-            delayed: ''
-            typing: ''
-          - name: 'iPhone Duo'
-            ios: '27.2'
-            device: iPhone Duo
-            runner: xcode-27
-            xcode: '27.3'
-            tests: 'testMakingChanges:2 testXXXLarge:1 testLargestSize:1 testStandardLight:1 testManualEntry:1'
-            delayed: ''
-            typing: ''
-          - name: 'Typing 17.5'
-            ios: '17.5'
-            device: iPhone SE (3rd generation)
-            runner: macos-15
-            xcode: '26.3'
-            tests: ''
-            delayed: ''
-            typing: '1'
           - name: 'Typing 26.5'
             ios: '26.5'
             device: iPhone SE (3rd generation)
