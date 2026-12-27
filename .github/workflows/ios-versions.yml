@@ -59,6 +59,7 @@ jobs:
         run: |
           xcrun simctl list runtimes
           UDID=$(./scripts/create-simulator.py "$DEVICE" "$IOS")
+          ./scripts/first-boot.sh "$UDID"
           xcrun simctl bootstatus "$UDID" -b
           echo "DESTINATION=platform=iOS Simulator,id=$UDID" >> "$GITHUB_ENV"
 
