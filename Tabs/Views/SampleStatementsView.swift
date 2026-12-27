@@ -104,9 +104,7 @@ struct SampleStatementsView: View {
             .navigationTitle("Sample statements")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Done") { dismiss() }
-                }
+                CloseSheetItem { dismiss() }
             }
         }
     }

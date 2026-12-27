@@ -102,7 +102,7 @@ final class ScreenTests: XCTestCase {
         capture("about")
         let lineHeight = scrollUp(to: app.staticTexts["Version"]).frame.height
         XCTAssertEqual(lineHeight > 30, size.isAccessibilitySize, "The simulator ignored the text size for \(walk)")
-        app.buttons["Done"].firstMatch.tap()
+        closeButton.tap()
 
         app.buttons["Add subscriptions"].tap()
         capture("import")
@@ -274,6 +274,12 @@ final class ScreenTests: XCTestCase {
             }
         }
         button.tap()
+    }
+
+    /// Closes a sheet that has nothing to save.
+    private var closeButton: XCUIElement {
+        if #available(iOS 26.0, *) { return app.buttons["Close"].firstMatch }
+        return app.buttons["Done"].firstMatch
     }
 
     private func goBack() {

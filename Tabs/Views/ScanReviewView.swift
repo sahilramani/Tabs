@@ -69,7 +69,7 @@ struct ScanReviewView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    SheetButton.cancel { dismiss() }
                 }
                 if !drafts.isEmpty {
                     ToolbarItem(placement: .confirmationAction) {

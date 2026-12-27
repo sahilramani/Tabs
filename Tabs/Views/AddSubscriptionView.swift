@@ -93,10 +93,10 @@ struct AddSubscriptionView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    SheetButton.cancel { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Add") { save() }
+                    SheetButton.confirm("Add") { save() }
                         .disabled(!canSave)
                 }
             }
