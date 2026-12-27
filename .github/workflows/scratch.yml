@@ -1,0 +1,65 @@
+name: Scratch
+
+# Temporary: finds what hangs the trash on iOS 17.5. Removed before merging.
+
+on:
+  pull_request:
+    paths: [ .github/workflows/scratch.yml ]
+
+concurrency:
+  group: scratch-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  trash:
+    name: Trash on iOS 17.5
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+        with: { fetch-depth: 0 }
+
+      - name: Simulator
+        run: |
+          sudo xcode-select -s /Applications/Xcode_26.3.app
+          xcodebuild -downloadPlatform iOS -buildVersion 17.5 | tail -2
+          UDID=$(./scripts/create-simulator.py "iPhone SE (3rd generation)" 17.5)
+          xcrun simctl boot "$UDID"
+          echo "UDID=$UDID" >> "$GITHUB_ENV"
+
+      - name: Build the variants
+        run: |
+          set -o pipefail
+          python3 .github/scratch/variants.py
+          cp .github/scratch/ScratchTests.swift TabsUITests/
+          xcodebuild build-for-testing -scheme TabsUITests -destination "id=$UDID" \
+            -derivedDataPath build/DerivedData CODE_SIGNING_ALLOWED=NO | grep -E "error:|warning: unre|BUILD" | sort -u
+
+      - name: Open the trash in each variant
+        env:
+          TEST_RUNNER_VARIANTS: direct,text,textQuery,textDismiss,noQuery,noPredicate,noDismiss,presented
+        run: |
+          xcrun simctl bootstatus "$UDID" -b | tail -1
+          bash .github/scratch/sampler.sh & SAMPLER=$!
+          xcrun simctl spawn "$UDID" log stream --level=info --style ndjson \
+            --predicate '(subsystem == "com.apple.SwiftUI" AND category == "Changed Body Properties") OR subsystem == "scratch"' \
+            2>/dev/null | python3 .github/scratch/count.py > /tmp/changes.txt & 
+          xcodebuild test-without-building -scheme TabsUITests -destination "id=$UDID" \
+            -derivedDataPath build/DerivedData -only-testing:TabsUITests/ScratchTests \
+            -collect-test-diagnostics never | grep -E "RESULT|error:|Test Case" || true
+          kill $SAMPLER; pkill -f "log stream" || true; sleep 2
+          echo "=== body changes"; cat /tmp/changes.txt
+          for f in $(ls -t /tmp/sample-*.txt | tail -1); do
+            echo "=== $f"; head -3 "$f"
+            sed -n '/^Call graph/,/^Total number/p' "$f" | cut -c1-230 | head -220
+          done
+          ls /tmp/sample-*.txt; cat /tmp/sampled.txt
+
+      - name: Version 0.3.0
+        env:
+          TEST_RUNNER_VARIANTS: original
+        run: |
+          rm -rf Tabs && git checkout -q v0.3.0 -- Tabs
+          xcodebuild test -scheme TabsUITests -destination "id=$UDID" \
+            -derivedDataPath build/Old -only-testing:TabsUITests/ScratchTests \
+            -collect-test-diagnostics never CODE_SIGNING_ALLOWED=NO | grep -E "RESULT|error:|Test Case|BUILD" || true
