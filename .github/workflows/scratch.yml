@@ -1,6 +1,6 @@
 name: Scratch
 
-# Temporary: finds what hangs iOS 17.5. Removed before merging.
+# Temporary: runs what failed on 9ea219a again. Removed before merging.
 
 on:
   pull_request:
@@ -11,62 +11,80 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  hang:
-    name: iOS 17.5 ${{ matrix.part }}
+  test:
+    name: ${{ matrix.name }}
     strategy:
       fail-fast: false
       matrix:
-        part: [ switches, commits ]
-    runs-on: macos-15
-    timeout-minutes: 60
+        include:
+          - name: 17.5 trash and saving
+            ios: '17.5'
+            device: iPhone SE (3rd generation)
+            runner: macos-15
+            xcode: '26.3'
+            tests: testScreensCloseWhenDone:8 testImportEditAndSave:6 testRowsBesideTheAddButton:1 testPullingASheetPicksNothing:1
+          - name: 17.5 walks
+            ios: '17.5'
+            device: iPhone SE (3rd generation)
+            runner: macos-15
+            xcode: '26.3'
+            tests: testStandardLight:1 testStandardDark:1 testXXXLarge:1 testAccessibilitySize:1 testLargestSize:1
+          - name: '18.6'
+            ios: '18.6'
+            device: iPhone SE (3rd generation)
+            runner: macos-15
+            xcode: '26.3'
+            plain: 'true'
+            tests: testScreensCloseWhenDone:2 testRowsBesideTheAddButton:1 testPullingASheetPicksNothing:1 testXXXLarge:1 testAccessibilitySize:1 testLargestSize:1
+          - name: '26.5'
+            ios: '26.5'
+            device: iPhone 17 Pro
+            runner: macos-26
+            xcode: '26.6'
+            plain: 'true'
+            tests: testScreensCloseWhenDone:2 testRowsBesideTheAddButton:1 testPullingASheetPicksNothing:1 testStandardDark:1 testLargestSize:1
+          - name: iPhone Duo
+            ios: '27.2'
+            device: iPhone Duo
+            runner: xcode-27
+            xcode: '27.3'
+            plain: 'true'
+            tests: testRowsBesideTheAddButton:1 testPullingASheetPicksNothing:1 testStandardLight:1 testXXXLarge:1 testAccessibilitySize:1 testLargestSize:1
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v5
-        with: { fetch-depth: 0 }
 
       - name: Simulator
         run: |
-          sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
-          xcrun simctl list runtimes > /dev/null
-          for attempt in 1 2 3; do
-            xcodebuild -downloadPlatform iOS -buildVersion 17.5 > /tmp/download.txt && break
-            tail -2 /tmp/download.txt; sleep 10
-          done
-          UDID=$(./scripts/create-simulator.py "iPhone SE (3rd generation)" 17.5)
+          sudo xcode-select -s "/Applications/Xcode_${{ matrix.xcode }}.app"
+          xcrun simctl list runtimes
+          if [ "${{ matrix.ios }}" = 17.5 ]; then
+            for attempt in 1 2 3; do
+              xcodebuild -downloadPlatform iOS -buildVersion 17.5 > /tmp/download.txt && break
+              tail -2 /tmp/download.txt; sleep 10
+            done
+          fi
+          UDID=$(./scripts/create-simulator.py "${{ matrix.device }}" "${{ matrix.ios }}")
           xcrun simctl boot "$UDID"
           echo "UDID=$UDID" >> "$GITHUB_ENV"
-          cp -r .github/scratch /tmp/scratch
-          cp /tmp/scratch/ScratchTests.swift TabsUITests/
 
-      - name: Switches
-        if: matrix.part == 'switches'
+      - name: Tests
         env:
-          TEST_RUNNER_RUNS: "fixed:walk;fixed:trash;fixed:quick;fixed:detail;old:walk;old:trash;old:quick;old:detail;\
-            old,noColumn:walk;old,noColumn-home:walk;old,noColumn-trash:walk;old,noBar:walk;old,noColumn,noBar:walk;\
-            old,noToolbar:walk;old,noPredicate:walk;old,marginsOnly:walk;old,geometryOnly:walk;\
-            fixed:walk;fixed:quick;old:walk;old,noBar:walk;old,noColumn:walk;fixed,onDisk:walk"
+          TESTS: ${{ matrix.tests }}
+          PLAIN: ${{ matrix.plain }}
         run: |
-          python3 /tmp/scratch/variants.py
-          xcodebuild build-for-testing -scheme TabsUITests -destination "id=$UDID" \
-            -derivedDataPath build/DerivedData CODE_SIGNING_ALLOWED=NO | grep -E "error:|BUILD" | sort -u
           xcrun simctl bootstatus "$UDID" -b | tail -1
-          python3 /tmp/scratch/watchdog.py & WATCHDOG=$!
-          xcrun simctl spawn "$UDID" log stream --level=info --style ndjson \
-            --predicate '(subsystem == "com.apple.SwiftUI" AND category == "Changed Body Properties") OR subsystem == "scratch"' \
-            2>/dev/null | python3 /tmp/scratch/count.py > /tmp/changes.txt &
-          xcodebuild test-without-building -scheme TabsUITests -destination "id=$UDID" \
-            -derivedDataPath build/DerivedData -only-testing:TabsUITests/ScratchTests \
-            -collect-test-diagnostics never > /tmp/test.txt 2>&1 || true
-          grep -E "^START|^DONE|error:|encountered an error" /tmp/test.txt | cut -c1-240 || tail -30 /tmp/test.txt
-          kill $WATCHDOG; pkill -f "log stream" || true; sleep 2
-          echo "=== hangs"; cat /tmp/hangs.txt || true
-          echo "=== body changes"; cat /tmp/changes.txt
-          python3 /tmp/scratch/stacks.py
+          python3 .github/scratch/watchdog.py & WATCHDOG=$!
+          python3 .github/scratch/run.py || true
+          kill $WATCHDOG || true
+          python3 .github/scratch/stacks.py
 
-      - name: Commits
-        if: matrix.part == 'commits'
+      - name: Screenshots
+        if: ${{ !cancelled() }}
         run: |
-          xcrun simctl bootstatus "$UDID" -b | tail -1
-          python3 /tmp/scratch/watchdog.py & WATCHDOG=$!
-          python3 /tmp/scratch/commits.py || true
-          kill $WATCHDOG
-          python3 /tmp/scratch/stacks.py
+          for bundle in build/*.xcresult; do ./scripts/export-screens.py "$bundle" "build/screens/$(basename "$bundle" .xcresult)" || true; done
+          find build/screens -name '*.jpeg' -o -name '*.png' | sort | while read -r image; do
+            sips -s format jpeg -s formatOptions 40 --resampleHeight 800 "$image" --out /tmp/small.jpg > /dev/null 2>&1 || continue
+            echo "SCREEN $(basename "$image")"; base64 -b 4000 -i /tmp/small.jpg; echo "SCREEN END"
+          done
