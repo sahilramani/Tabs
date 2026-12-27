@@ -71,8 +71,9 @@ struct StatementRows {
             // dates or amounts than that takes: then each one is a charge.
             let isTable = rows.filter { $0.block == block && $0.namesMerchant && $0.date != nil }.count > 1
                 || blocks.filter { $0 == block }.count > 2
+            let nearest = merchants.min { abs(rows[$0].line.y - amount.y) < abs(rows[$1].line.y - amount.y) }
             // A second amount for a charge is the balance after it.
-            guard let row = isTable ? merchants.last : merchants.first, !rows[row].isCharge else { continue }
+            guard let row = isTable ? nearest : merchants.first, !rows[row].isCharge else { continue }
             rows[row].amount = amount
         }
     }
@@ -142,20 +143,34 @@ struct StatementRows {
 
     /// Turns a photo that was taken at an angle, so that the ends of a line are
     /// level again. Vision says how far each text leans, but only roughly, and up
-    /// to iOS 18 it calls many of them level in any photo. So this tries what
-    /// each of the longer texts says, and takes the angle at which all of them
-    /// make the fewest lines.
+    /// to iOS 18 it calls many of them level in any photo. Where they are is
+    /// exact, though. So this goes from level to twice what the longer texts say,
+    /// and takes the angle at which the least is off.
     private static func leveled(_ texts: [PositionedText]) -> [PositionedText] {
-        let long = texts.filter { $0.width > 0.1 && $0.slope != 0 }.sorted { $0.width > $1.width }
-        var leveled = texts, fewest = Int.max
-        for slope in long.map(\.slope) + [0] {
+        let long = texts.filter { $0.width > 0.1 && $0.slope != 0 }
+        guard let lean = median(long.map(\.slope)), let height = median(texts.map(\.height)), height > 0
+        else { return texts }
+        // Each step moves the ends of a line by a tenth of its height.
+        let steps = (2 * abs(lean) / (height / 10)).rounded(.up)
+        var leveled = texts, least = CGFloat.infinity
+        for step in stride(from: 0, through: steps, by: 1) {
+            let slope = 2 * lean * step / steps
             let turned = texts.map { text in
                 var text = text
                 text.y -= slope * text.x
                 return text
             }
-            let count = lines(of: turned).count
-            if count < fewest { (leveled, fewest) = (turned, count) }
+            // Least squares: how far the texts are from the middle of their line,
+            // and the ends of the longer ones from level. A line of its own costs
+            // something too, or it would be best if no text shared one.
+            var off: CGFloat = 0
+            for line in lines(of: turned) {
+                let middle = line.y
+                off += 0.1
+                for text in line.texts { off += pow((text.y - middle) / height, 2) }
+            }
+            for text in long { off += pow((text.slope - slope) * text.width / height, 2) / 2 }
+            if off < least { (leveled, least) = (turned, off) }
         }
         return leveled
     }

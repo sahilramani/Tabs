@@ -135,16 +135,37 @@ final class StatementRowsTests: XCTestCase {
     func testPhotoAtAnAngle() {
         // The right end of a line is further down than the left end of the next.
         for slope in [-0.08, 0.08] {
-            // Up to iOS 18, Vision finds many of the texts level.
-            for level in [[], table.map(\.text).filter { !$0.hasPrefix("HULU") }] {
-                assertEqual(charges(table.map { text in
+            // What Vision says about it is off by up to half, and up to iOS 18 it
+            // finds many of the texts level.
+            for said in [{ _ in 1 }, { $0 % 8 < 4 ? 0.7 : 1.5 }, { $0 == 7 ? 0.7 : 0 }] as [(Int) -> CGFloat] {
+                assertEqual(charges(table.enumerated().map { index, text in
                     var text = text
                     text.y += slope * text.x
-                    text.slope = level.contains(text.text) ? 0 : slope
+                    text.slope = slope * said(index)
                     return text
                 }), tableCharges)
             }
         }
+    }
+
+    /// Where Vision finds small print on iOS 17.2 in a photo that is half a
+    /// degree off. It calls all of these texts level.
+    func testSmallPrintGoesToTheNearestMerchant() {
+        assertEqual(charges([
+            PositionedText(text: "UBER *TRIP HELP.UBER.COM", x: 0.254, y: 0.356, width: 0.158, height: 0.029),
+            PositionedText(text: "23.40", x: 0.780, y: 0.367, width: 0.035, height: 0.033),
+            PositionedText(text: "3,842.68", x: 0.904, y: 0.369, width: 0.054, height: 0.038),
+            PositionedText(text: "HULU 877-8244858 CA", x: 0.241, y: 0.388, width: 0.131, height: 0.025),
+            PositionedText(text: "18.99", x: 0.780, y: 0.400, width: 0.035, height: 0.033),
+            PositionedText(text: "4,805.85", x: 0.904, y: 0.402, width: 0.054, height: 0.038),
+            PositionedText(text: "SPOTIFY USA 877-7781161 NY", x: 0.258, y: 0.419, width: 0.167, height: 0.029),
+            PositionedText(text: "11.99", x: 0.781, y: 0.431, width: 0.033, height: 0.029),
+            PositionedText(text: "3,768.02", x: 0.904, y: 0.431, width: 0.054, height: 0.038),
+        ]), [
+            ("UBER *TRIP HELP.UBER.COM 23.40 3,842.68", nil),
+            ("HULU 877-8244858 CA 18.99 4,805.85", nil),
+            ("SPOTIFY USA 877-7781161 NY 11.99 3,768.02", nil),
+        ])
     }
 
     func testFewTextsDoNotMakeAnAngle() {
