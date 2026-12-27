@@ -34,12 +34,16 @@ def run(name, times, label=""):
     passed = sum(" passed (" in l for l in ended)
     show(f"RESULT {name}{label}: {passed} of {times} passed in {time.time() - started:.0f} s")
     if passed == int(times):
-        return
+        return True
     if not ended:
         show(*lines[-25:], sep="\n  ")
     for number, line in enumerate(lines):
         if line.startswith("On screen when"):
-            show(*["    | " + l[:170] for l in lines[number:number + 75]], sep="\n")
+            tree = lines[number:number + 600]
+            show(*["    | " + l[:170] for l in tree[:75]], sep="\n")
+            picker = next((i for i, l in enumerate(tree) if "DatePicker," in l), None)
+            if picker is not None:
+                show("    | ...", *["    | " + l.strip()[:170] for l in tree[picker:picker + 90]], sep="\n")
     # The last steps of each run that failed, and what it said.
     steps = []
     for line in lines:
@@ -105,10 +109,27 @@ def probe(variant):
 
 
 if TESTS:
+    mark = """        XCTAssertEqual(app.state, .runningForeground, "Pulling About down opened its link")
+"""
+    replace("TabsUITests/ScreenTests.swift", mark, mark + """        element("Developer").tap()
+        XCTAssertTrue(
+            XCUIApplication(bundleIdentifier: "com.apple.mobilesafari").wait(for: .runningForeground, timeout: 20),
+            "A tap on the link in About doesn't open it"
+        )
+""")
     if not build():
         sys.exit(1)
     for spec in TESTS:
-        run(*spec.split(":"))
+        name, times = spec.split(":")
+        if not run(name, times) and name == "testPullingASheetPicksNothing":
+            # Would the date row do better as a button of its own?
+            row = "Tabs/Views/RenewalDatePicker.swift"
+            replace(row, "        .accessibilityHint(", "        .buttonStyle(.plain)\n        .ignoresDrags()\n        .accessibilityHint(")
+            if build():
+                run(name, "1", "-plain")
+                run("testManualEntry", "1", "-plain")
+            subprocess.run(["git", "checkout", "-q", "--", row], check=True)
+            build()
 if PLAIN:
     replace("Tabs/Views/SheetButtons.swift", "simultaneousGesture(TapGesture())", "self")
     if build():
