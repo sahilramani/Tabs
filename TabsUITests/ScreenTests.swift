@@ -144,8 +144,8 @@ final class ScreenTests: XCTestCase {
         launch(size, "--seed-nothing-found")
         XCTAssertTrue(element("No subscriptions detected").waitForExistence(timeout: 10))
         capture("nothing-found")
-        scrollUp(to: app.buttons["Add Manually"]).tap()
-        XCTAssertTrue(app.buttons["Add"].waitForExistence(timeout: 10), "Nothing to add by hand at \(walk)")
+        tap(scrollUp(to: app.buttons["Add Manually"]), toShow: app.buttons["Add"])
+        XCTAssertTrue(app.buttons["Add"].exists, "Nothing to add by hand at \(walk)")
 
         launch(size, "--seed-demo", "--seed-reminders-off")
         capture("reminders-off", pages: 1)
@@ -520,18 +520,23 @@ final class ScreenTests: XCTestCase {
         scrollDown(to: element(option)).tap()
     }
 
+    /// Now and then, iOS 18 ignores a tap on a sheet, mostly while it still
+    /// slides in. So this taps again if nothing happened, as a person would.
+    private func tap(_ button: XCUIElement, toShow next: XCUIElement) {
+        button.tap()
+        if !next.waitForExistence(timeout: 10), button.exists {
+            print("\(walk): the first tap on \(button) did nothing")
+            button.tap()
+            _ = next.waitForExistence(timeout: 10)
+        }
+    }
+
     /// From the sample statements sheet to the review of what they contain.
-    /// iOS 18 ignores a tap on a sheet that is still sliding in, so this taps
-    /// again if nothing happened, as a person would.
     private func importSamples() {
         let start = app.buttons["Import all 4 statements"]
         let review = app.navigationBars["Review"]
         _ = start.waitForExistence(timeout: 10)
-        start.tap()
-        if !review.waitForExistence(timeout: 10), start.exists {
-            print("\(walk): the first tap on Import did nothing")
-            start.tap()
-        }
+        tap(start, toShow: review)
         XCTAssertTrue(
             review.waitForExistence(timeout: 60),
             "The sample import never finished. On screen: \(app.debugDescription)"
