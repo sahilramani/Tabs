@@ -44,7 +44,7 @@ heuristics may still change between releases.
   moment after notifications are allowed, and Tabs didn't try again until it
   was next opened.
 - The "Renewal reminders are off" banner follows the answer to the permission
-  prompt right away.
+  prompt right away, and also appears when iOS refuses the reminders.
 - A store that can't be opened is set aside instead of deleted, and Tabs says
   so. It used to remove the database and start empty without a word.
 - iPhone Duo: the review screen's chips wrap instead of running off the card

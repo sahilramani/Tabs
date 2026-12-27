@@ -89,9 +89,10 @@ final class NotificationManager {
         [base] + (0..<occurrencesPerSubscription).map { "\(base).\($0)" }
     }
 
-    /// Whether the user has turned notifications down, so no reminder fires.
-    /// `false` before the first save has asked, so nothing nags until then.
-    private(set) var isDenied = false
+    /// Whether saved subscriptions go without reminders: the user turned
+    /// notifications down, or iOS refuses the requests. `false` before the
+    /// first save has asked, so nothing nags until then.
+    private(set) var areRemindersOff = false
 
     /// Requests notification permission. Safe to call repeatedly.
     @discardableResult
@@ -103,22 +104,16 @@ final class NotificationManager {
         let isAllowed = (try? await UNUserNotificationCenter.current()
             .requestAuthorization(options: options)) ?? false
         allowedAt = isAllowed ? .now : nil
-        isDenied = !isAllowed
+        areRemindersOff = !isAllowed
         return isAllowed
     }
 
-    /// When permission was last confirmed. iOS 27 can take a moment to act on
-    /// a new one, and until then it refuses requests as if it were denied.
+    /// When permission was last confirmed. iOS 27 takes a moment to act on a
+    /// new one, and until then it refuses requests as if it were denied.
     private var allowedAt: ContinuousClock.Instant?
     private var isSettlingIn: Bool {
         guard let allowedAt else { return false }
-        return allowedAt.duration(to: .now) < .seconds(60)
-    }
-
-    /// Catches up with a change made in the Settings app.
-    func refreshPermission() async {
-        let settings = await UNUserNotificationCenter.current().notificationSettings()
-        isDenied = settings.authorizationStatus == .denied && !isSettlingIn
+        return allowedAt.duration(to: .now) < .seconds(30)
     }
 
     /// Bumped by every change, so a refresh suspended mid-way notices its plan
@@ -127,7 +122,8 @@ final class NotificationManager {
     private var isRefreshing = false
 
     /// Makes the pending requests match the plan for every active
-    /// subscription in `context`. Calls that overlap collapse into one pass.
+    /// subscription in `context`, and notes whether iOS took them. Calls that
+    /// overlap collapse into one pass.
     func refreshReminders(in context: ModelContext) async {
         generation += 1
         guard !isRefreshing else { return }
@@ -139,11 +135,15 @@ final class NotificationManager {
             // A failed read must not look like an empty list and clear everything.
             guard let subscriptions = try? context.fetch(FetchDescriptor<Subscription>()) else { return }
             let isAccepted = await schedule(Self.plan(for: subscriptions), for: current)
+            let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
             if current != generation { continue }
-            // A refusal is non-fatal: permission is off, and the next refresh
-            // tries again. Unless it was only just given.
-            if isAccepted || !isSettlingIn || Task.isCancelled { return }
-            try? await Task.sleep(for: .seconds(1))
+            if !isAccepted, isSettlingIn, !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1))
+                continue
+            }
+            // Before iOS 27, requests are accepted even when none will fire.
+            areRemindersOff = status == .denied || (!isAccepted && status != .notDetermined)
+            return
         }
     }
 

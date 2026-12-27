@@ -83,14 +83,13 @@ struct ContentView: View {
     // Error alert state.
     @State private var errorMessage: String?
 
-    /// True when the user denied notification permission, so renewal reminders
-    /// silently won't fire — surfaced as a banner with a path to Settings.
-    /// Only nags when there's actually something to remind about.
+    /// True when renewal reminders silently won't fire — surfaced as a banner
+    /// with a path to Settings. Only nags when there's something to remind about.
     private var remindersDisabled: Bool {
         #if DEBUG
         if CommandLine.arguments.contains("--seed-reminders-off") { return true }
         #endif
-        return NotificationManager.shared.isDenied && !activeSubscriptions.isEmpty
+        return NotificationManager.shared.areRemindersOff && !activeSubscriptions.isEmpty
     }
 
     @Environment(\.openURL) private var openURL
@@ -236,8 +235,7 @@ struct ContentView: View {
             }
             #endif
             // Keep renewal dates current: roll past-due dates forward by their
-            // cycle on launch and whenever the app becomes active again. Also
-            // re-check reminder permission (the user may toggle it in Settings).
+            // cycle on launch and whenever the app becomes active again.
             .task {
                 #if DEBUG
                 if !hasSeededLaunchScreen {
@@ -246,13 +244,9 @@ struct ContentView: View {
                 }
                 #endif
                 refreshRenewals()
-                await NotificationManager.shared.refreshPermission()
             }
             .onChange(of: scenePhase) { _, newPhase in
-                if newPhase == .active {
-                    refreshRenewals()
-                    Task { await NotificationManager.shared.refreshPermission() }
-                }
+                if newPhase == .active { refreshRenewals() }
             }
             // Image path: PhotosPicker binds a selected item; we load its data
             // and hand it to Vision.
@@ -527,7 +521,8 @@ struct ContentView: View {
 
     /// Rolls past-due renewal dates forward by their billing cycle, then brings
     /// the pending reminders in line. Runs on launch and on every return to
-    /// the foreground. Cancelled subscriptions stay at their last renewal.
+    /// the foreground, where notifications may have been turned on or off in
+    /// Settings. Cancelled subscriptions stay at their last renewal.
     private func refreshRenewals() {
         activeSubscriptions.forEach { $0.rollRenewalForward() }
         Task { await NotificationManager.shared.refreshReminders(in: modelContext) }
