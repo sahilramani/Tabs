@@ -424,7 +424,9 @@ private struct CandidateCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(Color.black.opacity(0.45))
+                // What is behind the cards, so it contrasts with the text in
+                // light mode too.
+                .fill(Theme.bgBase)
         )
         .transition(.opacity)
     }

@@ -40,9 +40,9 @@ heuristics may still change between releases.
   pending notifications, and tops them up whenever it is opened.
 - Reminders resume after notification permission is turned back on. A
   subscription saved while it was off never got one.
-- The first save on iOS 27 gets its reminders. The system refuses them for a
-  moment after notifications are allowed, and Tabs didn't try again until it
-  was next opened.
+- The first save on iOS 27 gets its reminders. The system can refuse them right
+  after notifications are allowed, and Tabs gave up. It now asks again and
+  retries.
 - The "Renewal reminders are off" banner follows the answer to the permission
   prompt right away, and also appears when iOS refuses the reminders.
 - A store that can't be opened is set aside instead of deleted, and Tabs says
@@ -57,7 +57,8 @@ heuristics may still change between releases.
   no longer fit on one line. Messages that outgrow the screen scroll, and a
   scan can still be cancelled.
 - Statement lines, dates in the trash and on cancelled rows, the privacy note
-  and the app version are dark enough to read.
+  and the app version are dark enough to read. In light mode, the charges behind
+  a detected subscription were green on gray and all but invisible.
 - VoiceOver reads out the Cancel button during a scan. It was merged into the
   scan's status, which never mentioned it.
 - A merchant seen only once no longer arrives pre-selected as a monthly
