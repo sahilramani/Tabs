@@ -9,7 +9,7 @@ Surface is an iOS GUI: build for the simulator, launch with seed args, screensho
 
 ## Every screen at once
 
-`make screens` runs `TabsUITests`: every screen at four text sizes, light and dark, plus unfolded on iPhone Duo. Screenshots land in `build/screens`. Start here after a layout change, and look at the `largest-` ones first. The "iOS versions" workflow does the same on iOS 17.5 to 27.3.
+`make screens` runs `TabsUITests`: every screen at four text sizes, light and dark. Screenshots land in `build/screens`. Tests can't unfold iPhone Duo, so do that by hand in the Simulator and run `testUnfolded` on its own. Start here after a layout change, and look at the `largest-` ones first. The "iOS versions" workflow does the same on iOS 17.5 to 27.3.
 
 ## Build + install + launch
 

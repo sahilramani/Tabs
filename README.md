@@ -79,16 +79,25 @@ Tabs/
 │   ├── ScanReviewView.swift           # Review/edit drafts, duplicate flags, save
 │   ├── SubscriptionDetailView.swift   # Edit price/cycle/renewal; cancel/restore/delete
 │   ├── AddSubscriptionView.swift      # Manual entry form
+│   ├── SampleStatementsView.swift     # Bundled sample statements: read, then import
 │   ├── TrashView.swift                # Deleted subscriptions: restore or empty
 │   ├── AboutView.swift                # About sheet: version + privacy stance
 │   ├── PDFDocumentPicker.swift        # UIDocumentPickerViewController (PDFs + folders)
+│   ├── NameField.swift                # Editable name that wraps instead of scrolling away
+│   ├── SheetButtons.swift             # Close, cancel, and save buttons in the bar of a sheet
+│   ├── DismissWhen.swift              # Leaves a pushed screen without freezing iOS 17
 │   └── BrandStyle.swift               # Deterministic monogram avatars (no bundled logos)
-├── DesignSystem/Theme.swift           # Semantic colors, type ramp, spacing, glass surface
+├── DesignSystem/
+│   ├── Theme.swift                    # Semantic colors, type ramp, spacing, glass surface
+│   └── FittingLayouts.swift           # Rows and messages that fit at every text size
 └── PrivacyInfo.xcprivacy              # App Store privacy manifest
 TabsTests/
 ├── RecurringChargeDetectorTests.swift # Detector, cycle-inference, and lifecycle tests
 ├── ReviewCaptionTests.swift           # Review-sheet caption copy
-└── SubscriptionReminderTests.swift    # Per-subscription reminder lead time + fire dates
+├── ModelStoreTests.swift              # The list survives upgrades and unreadable stores
+├── NameFieldTests.swift               # Names stay on one line of text
+├── SubscriptionReminderTests.swift    # Per-subscription reminder lead time + fire dates
+└── PendingReminderTests.swift         # What reaches the notification center
 TabsUITests/
 └── ScreenTests.swift                  # Every screen at several text sizes, with screenshots
 ```
