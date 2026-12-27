@@ -194,10 +194,8 @@ final class ScreenTests: XCTestCase {
         XCTAssertTrue(element("Already tracked").waitForExistence(timeout: 5), "Nothing is recognized the second time")
         capture("again", pages: 1)
         save.tap()
-        XCTAssertTrue(
-            element("across \(count) active subscriptions").waitForExistence(timeout: 10),
-            "Importing the same statements twice didn't leave \(count) subscriptions"
-        )
+        // Not twice as many. The list is still at its end, below the total.
+        scrollUp(to: element("across \(count) active subscriptions"))
     }
 
     /// Several screenshots at once, from the photo library:
