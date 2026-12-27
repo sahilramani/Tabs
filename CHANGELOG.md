@@ -9,7 +9,7 @@ heuristics may still change between releases.
 
 ## [Unreleased]
 
-## [0.3.1] - 2026-12-26
+## [0.3.1] - 2026-12-27
 
 ### Added
 - `scripts/make-icon-layers.py` splits the icon artwork into the four layers
