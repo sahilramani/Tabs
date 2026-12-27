@@ -1,5 +1,5 @@
 """Temporary. Launches Tabs over and over on one simulator and counts the launches it doesn't survive."""
-import glob, json, os, pathlib, re, subprocess, time
+import glob, json, os, pathlib, re, shutil, subprocess, time
 
 UDID, ID = os.environ["UDID"], "com.sahilramani.tabs"
 REPORTS = os.path.expanduser("~/Library/Logs/DiagnosticReports/Tabs*.ips")
@@ -59,21 +59,49 @@ def crashes():
         thread = report["threads"][report.get("faultingThread", 0)]
         images = [image.get("name", "?") for image in report["usedImages"]]
         show("CRASH", os.path.basename(path), json.dumps(report.get("exception")), json.dumps(report.get("asi"))[:300], thread.get("queue"))
-        if len(seen) <= 6:
-            show(*[f"    {images[f['imageIndex']]} {f.get('symbol', f['imageOffset'])}"[:180] for f in thread["frames"][:90]], sep="\n")
+        if len(seen) > 5:
+            continue
+        for number, thread in enumerate(report["threads"]):
+            frames = [f"{images[f['imageIndex']]} {f.get('symbol', f['imageOffset'])}" for f in thread["frames"]]
+            if number == report.get("faultingThread", 0) or any(re.match("SwiftUI|Tabs|AttributeGraph", f) for f in frames):
+                show(f"  thread {number}", thread.get("queue"), thread.get("name"))
+                show(*["    " + f[:180] for f in frames[:110]], sep="\n")
 
 
-def ui(name, times):
-    """The same under a UI test, which reads the screen while it comes up."""
+def ui(label, times):
+    """The same from a UI test, which reads the screen while it comes up."""
+    tests = pathlib.Path("TabsUITests/ScreenTests.swift")
+    original = tests.read_text()
+    mark = "    // MARK: - Every screen\n"
+    assert original.count(mark) == 1
+    tests.write_text(original.replace(mark, """    func testLaunches() {
+        continueAfterFailure = true
+        for number in 1...TIMES {
+            app.launchArguments = ["--in-memory", "--seed-review"]
+            app.launch()
+            XCTAssertTrue(app.navigationBars["Review"].waitForExistence(timeout: 30), "gone after launch \\(number)")
+        }
+    }
+
+""".replace("TIMES", str(times)) + mark))
     started = time.time()
     result = subprocess.run(
         ["xcodebuild", "test", "-project", "Tabs.xcodeproj", "-scheme", "TabsUITests", "-destination", f"id={UDID}",
-         "-derivedDataPath", "/tmp/derived-ui", f"-only-testing:TabsUITests/ScreenTests/{name}", "-test-iterations", str(times),
+         "-derivedDataPath", "/tmp/derived-ui", "-only-testing:TabsUITests/ScreenTests/testLaunches",
          "-collect-test-diagnostics", "never", "CODE_SIGNING_ALLOWED=NO"], capture_output=True, text=True)
-    ended = re.findall(r"Test Case .*(passed|failed) \(", result.stdout)
-    show(f"RESULT {name}: {ended.count('passed')} of {len(ended)} passed, {time.time() - started:.0f} s")
-    show(*["  " + l.split("] : ", 1)[-1][:300] for l in result.stdout.splitlines() if "error: -[" in l], sep="\n")
+    tests.write_text(original)
+    failed = [l.split("] : ", 1)[-1][:200] for l in result.stdout.splitlines() if "error: -[" in l]
+    show(f"RESULT {label} from a UI test: {len(failed)} failures in {times} launches, {time.time() - started:.0f} s", *failed[:20], sep="\n  ")
+    if "Test Case" not in result.stdout:
+        show(*result.stdout.splitlines()[-25:], sep="\n  ")
     crashes()
+
+
+def use_app(commit):
+    """The app's own files as they were in a commit, with the current tests."""
+    subprocess.run(["git", "fetch", "-q", "--depth", "1", "origin", commit], check=True)
+    shutil.rmtree("Tabs")
+    subprocess.run(["git", "checkout", "-q", "FETCH_HEAD", "--", "Tabs"], check=True)
 
 
 # Views describe themselves to VoiceOver only while something asks, as a UI test does.
@@ -81,14 +109,17 @@ for key in ["AccessibilityEnabled", "ApplicationAccessibilityEnabled"]:
     simctl("spawn", UDID, "defaults", "write", "com.apple.Accessibility", key, "-bool", "true")
 
 if os.environ["PART"] == "now":
-    ui("testReturnEndsEditing", 25)
+    ui("now", 70)
     if build("now"):
-        launch("now", 100, 3, "--seed-review")
-        launch("now", 40, 3, "--seed-demo", "--seed-import")
+        # As slow as the machine was when Tabs crashed.
+        busy = [subprocess.Popen(["yes"], stdout=subprocess.DEVNULL) for _ in range(os.cpu_count())]
+        launch("now", 100, 5, "--in-memory", "--seed-review")
+        for process in busy:
+            process.kill()
 else:
     if build("sanitized", None, "-enableAddressSanitizer", "YES"):
-        launch("sanitized", 50, 5, "--seed-review", SIMCTL_CHILD_ASAN_OPTIONS="log_path=/tmp/asan:detect_leaks=0")
+        launch("sanitized", 50, 5, "--in-memory", "--seed-review", SIMCTL_CHILD_ASAN_OPTIONS="log_path=/tmp/asan:detect_leaks=0")
         for path in sorted(glob.glob("/tmp/asan*"))[:3]:
             show("ASAN", path, pathlib.Path(path).read_text(errors="replace")[:9000], sep="\n")
-    if build("v030", "v0.3.0"):
-        launch("v0.3.0", 100, 3, "--seed-review")
+    use_app("v0.3.0")
+    ui("v0.3.0", 70)
