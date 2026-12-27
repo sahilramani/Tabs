@@ -62,14 +62,30 @@ jobs:
             -destination 'generic/platform=iOS Simulator' \
             CODE_SIGNING_ALLOWED=NO
 
+      # The newest installed iOS: version-specific bugs show up there first.
+      - name: Pick a simulator
+        run: |
+          UDID=$(./scripts/sim-udid.sh)
+          xcrun simctl list devices available | grep -B 20 "$UDID" | grep -E -- "^-- iOS|$UDID" | tail -2
+          echo "DESTINATION=platform=iOS Simulator,id=$UDID" >> "$GITHUB_ENV"
+
       - name: Test
         run: |
           set -o pipefail
-          # The newest installed iOS: version-specific bugs show up there first.
-          UDID=$(./scripts/sim-udid.sh)
-          xcrun simctl list devices available | grep -B 20 "$UDID" | grep -E -- "^-- iOS|$UDID" | tail -2
           xcodebuild test \
             -project Tabs.xcodeproj \
             -scheme Tabs \
-            -destination "platform=iOS Simulator,id=$UDID" \
+            -destination "$DESTINATION" \
+            CODE_SIGNING_ALLOWED=NO
+
+      # The unit tests run inside an idle app, so this is what launches it.
+      - name: Launch, import and save
+        run: |
+          set -o pipefail
+          xcodebuild test \
+            -project Tabs.xcodeproj \
+            -scheme TabsUITests \
+            -destination "$DESTINATION" \
+            -only-testing:TabsUITests/ScreenTests/testImportEditAndSave \
+            -only-testing:TabsUITests/ScreenTests/testListSurvivesARelaunch \
             CODE_SIGNING_ALLOWED=NO

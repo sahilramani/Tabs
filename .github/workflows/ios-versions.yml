@@ -64,7 +64,9 @@ jobs:
           xcodebuild test -scheme Tabs -destination "$DESTINATION" \
             -derivedDataPath build/DerivedData CODE_SIGNING_ALLOWED=NO
 
+      # Worth having even when a unit test fails.
       - name: Every screen
+        if: ${{ !cancelled() && env.DESTINATION }}
         run: |
           set -o pipefail
           xcodebuild test -scheme TabsUITests -destination "$DESTINATION" \
@@ -72,11 +74,11 @@ jobs:
             CODE_SIGNING_ALLOWED=NO
 
       - name: Export screenshots
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && env.DESTINATION }}
         run: ./scripts/export-screens.py build/screens.xcresult build/screens
 
       - name: Attach screenshots
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && env.DESTINATION }}
         uses: actions/upload-artifact@v4
         with:
           name: screens-${{ matrix.ios }}-${{ matrix.device }}
