@@ -36,7 +36,7 @@ struct AddSubscriptionView: View {
     /// layout either way, so changing the size mid-edit keeps the keyboard up.
     private var priceLayout: AnyLayout {
         dynamicTypeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading))
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
             : AnyLayout(HStackLayout())
     }
 

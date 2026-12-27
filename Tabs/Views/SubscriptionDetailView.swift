@@ -407,6 +407,7 @@ struct ChargesListView: View {
                 Text("The statement lines this subscription was detected from.")
             }
         }
+        .listStyle(.insetGrouped)
         .readableColumn(title: "Matched Charges")
     }
 }
