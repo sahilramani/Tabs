@@ -169,11 +169,17 @@ extension Subscription {
     @discardableResult
     func rollRenewalForward(now: Date = Date(), calendar: Calendar = .current) -> Bool {
         let today = calendar.startOfDay(for: now)
-        guard calendar.startOfDay(for: renewalDate) < today else { return false }
-        var next = renewalDate
-        // Bounded so a corrupt far-past date can't spin forever.
-        for _ in 0..<1000 {
-            next = billingCycle.nextRenewalDate(from: next, calendar: calendar)
+        // Read the model once: the loop works on plain values.
+        let anchor = renewalDate
+        let cycle = billingCycle
+        guard calendar.startOfDay(for: anchor) < today else { return false }
+        // Each candidate is offset from the anchor rather than chained, so a
+        // subscription renewing on the 31st doesn't settle on the 28th after
+        // passing through February. Bounded so a corrupt far-past date can't
+        // spin forever.
+        var next = anchor
+        for cycles in 1...1000 {
+            next = cycle.renewal(cycles, after: anchor, calendar: calendar)
             if calendar.startOfDay(for: next) >= today { break }
         }
         renewalDate = next

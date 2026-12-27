@@ -249,6 +249,21 @@ final class RecurringChargeDetectorTests: XCTestCase {
         )
     }
 
+    func testRollRenewalForwardKeepsMonthEndAnchor() {
+        // Jan 31 → Feb 28 → Mar 31, not Mar 28: each step is offset from the
+        // original date, so February's short month doesn't stick.
+        let calendar = Calendar.current
+        let subscription = Subscription(
+            name: "Gym",
+            price: Decimal(string: "40")!,
+            billingCycle: .monthly,
+            renewalDate: date(2026, 1, 31)
+        )
+
+        XCTAssertTrue(subscription.rollRenewalForward(now: date(2026, 3, 15), calendar: calendar))
+        XCTAssertTrue(calendar.isDate(subscription.renewalDate, inSameDayAs: date(2026, 3, 31)))
+    }
+
     func testRollRenewalForwardLeavesFutureDateUntouchedAndReturnsFalse() {
         let calendar = Calendar.current
         let now = date(2025, 6, 15)

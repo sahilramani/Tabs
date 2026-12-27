@@ -55,10 +55,14 @@ enum BillingCycle: String, Codable, CaseIterable, Identifiable, Sendable {
     /// the 31st lands on the last day of short months without drifting to
     /// the 28th for the rest of the year.
     func renewalDates(startingAt date: Date, count: Int, calendar: Calendar = .current) -> [Date] {
+        (0..<max(count, 0)).map { renewal($0, after: date, calendar: calendar) }
+    }
+
+    /// The date `cycles` whole cycles after `date`, computed in one step from
+    /// `date` so month-end anchors don't drift.
+    func renewal(_ cycles: Int, after date: Date, calendar: Calendar = .current) -> Date {
         let (component, value) = period
-        return (0..<max(count, 0)).map { n in
-            calendar.date(byAdding: component, value: value * n, to: date) ?? date
-        }
+        return calendar.date(byAdding: component, value: value * cycles, to: date) ?? date
     }
 
     /// Multiplier that converts a single charge in this cycle into its

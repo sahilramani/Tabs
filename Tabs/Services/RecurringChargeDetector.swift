@@ -323,12 +323,14 @@ struct RecurringChargeDetector {
         calendar: Calendar = .current
     ) -> Date {
         let today = calendar.startOfDay(for: now)
-        var next = cycle.nextRenewalDate(from: lastCharge, calendar: calendar)
-        // Bounded so a wildly wrong parsed date can't spin forever.
-        var hops = 0
-        while calendar.startOfDay(for: next) < today && hops < 1000 {
-            next = cycle.nextRenewalDate(from: next, calendar: calendar)
-            hops += 1
+        // Offset from the charge itself, not chained, so a month-end charge
+        // doesn't drift to the 28th. Bounded so a wildly wrong parsed date
+        // can't spin forever.
+        var next = cycle.renewal(1, after: lastCharge, calendar: calendar)
+        var cycles = 1
+        while calendar.startOfDay(for: next) < today && cycles < 1001 {
+            cycles += 1
+            next = cycle.renewal(cycles, after: lastCharge, calendar: calendar)
         }
         return next
     }
