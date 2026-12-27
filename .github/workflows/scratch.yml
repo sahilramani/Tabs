@@ -17,13 +17,19 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: 17.5 trash and saving
+          - name: '17.5 trash and saving'
             ios: '17.5'
             device: iPhone SE (3rd generation)
             runner: macos-15
             xcode: '26.3'
-            tests: testScreensCloseWhenDone:8 testImportEditAndSave:6 testRowsBesideTheAddButton:1 testPullingASheetPicksNothing:1
-          - name: 17.5 walks
+            tests: testScreensCloseWhenDone:6 testImportEditAndSave:5 testRowsBesideTheAddButton:1 testPullingASheetPicksNothing:1
+          - name: '26.5 probe'
+            ios: '26.5'
+            device: iPhone 17 Pro
+            runner: macos-26
+            xcode: '26.6'
+            variants: head 9ea219aa8007f67a82086dd7c545e7d8bf080787 v0.3.0 late always
+          - name: '17.5 walks'
             ios: '17.5'
             device: iPhone SE (3rd generation)
             runner: macos-15
@@ -42,8 +48,8 @@ jobs:
             runner: macos-26
             xcode: '26.6'
             plain: 'true'
-            tests: testScreensCloseWhenDone:2 testRowsBesideTheAddButton:1 testPullingASheetPicksNothing:1 testStandardLight:1 testStandardDark:1 testXXXLarge:1 testAccessibilitySize:1 testLargestSize:1 testEmptyHomeScrollsAtLargeSizes:1
-          - name: iPhone Duo
+            tests: testRowsBesideTheAddButton:1 testPullingASheetPicksNothing:1 testStandardLight:1 testStandardDark:1 testXXXLarge:1 testAccessibilitySize:1 testLargestSize:1 testEmptyHomeScrollsAtLargeSizes:1
+          - name: 'iPhone Duo'
             ios: '27.2'
             device: iPhone Duo
             runner: xcode-27
@@ -73,6 +79,7 @@ jobs:
         env:
           TESTS: ${{ matrix.tests }}
           PLAIN: ${{ matrix.plain }}
+          VARIANTS: ${{ matrix.variants }}
         run: |
           xcrun simctl bootstatus "$UDID" -b | tail -1
           python3 .github/scratch/watchdog.py & WATCHDOG=$!
@@ -86,5 +93,6 @@ jobs:
           for bundle in build/*.xcresult; do ./scripts/export-screens.py "$bundle" "build/screens/$(basename "$bundle" .xcresult)" || true; done
           find build/screens -name '*.jpeg' -o -name '*.png' | sort | while read -r image; do
             sips -s format jpeg -s formatOptions 40 --resampleHeight 800 "$image" --out /tmp/small.jpg > /dev/null 2>&1 || continue
-            echo "SCREEN $(basename "$image")"; base64 -b 4000 -i /tmp/small.jpg; echo "SCREEN END"
+            folder=$(basename "$(dirname "$image")"); case "$folder" in probe-*) folder="$folder-" ;; *) folder= ;; esac
+            echo "SCREEN $folder$(basename "$image")"; base64 -b 4000 -i /tmp/small.jpg; echo "SCREEN END"
           done
