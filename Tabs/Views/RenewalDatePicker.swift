@@ -24,6 +24,9 @@ struct RenewalDatePicker: View {
                 picker
                     .labelsHidden()
             }
+            // The largest dates are a little wider than the row of a small
+            // screen. A width of its own keeps the label in line regardless.
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
         } else {
             picker
         }

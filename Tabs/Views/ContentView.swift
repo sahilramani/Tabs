@@ -668,17 +668,17 @@ struct ContentView: View {
                     .foregroundStyle(Theme.label)
                     .multilineTextAlignment(.center)
 
-                // Thin indeterminate accent track.
-                ProgressView()
-                    .progressViewStyle(.linear)
-                    .tint(Theme.accent)
-                    .frame(height: 4)
-
-                // Rotating, reassuring step caption. The largest text
-                // needs its room for the Cancel button.
+                // The largest text needs the room for the Cancel button.
                 if !isLarge {
-                    // Every step takes its space, so the card keeps its height,
-                    // and one fades out before the next fades in.
+                    // Thin indeterminate accent track.
+                    ProgressView()
+                        .progressViewStyle(.linear)
+                        .tint(Theme.accent)
+                        .frame(height: 4)
+
+                    // Rotating, reassuring step caption. Every step takes its
+                    // space, so the card keeps its height, and one fades out
+                    // before the next fades in.
                     ZStack {
                         ForEach(Self.scanSteps.indices, id: \.self) { step in
                             let isCurrent = step == scanStep
@@ -690,11 +690,9 @@ struct ContentView: View {
                     .font(.caption2)
                     .foregroundStyle(Theme.secondary)
                     .multilineTextAlignment(.center)
-                }
 
-                Label("Nothing is uploaded", systemImage: "lock.fill")
-                    .font(.caption2)
-                    .foregroundStyle(Theme.accent)
+                    scanningPromise
+                }
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Scanning statement on device")
@@ -706,6 +704,12 @@ struct ContentView: View {
                 .controlSize(.small)
                 .tint(Theme.secondary)
                 .padding(.top, Theme.Space.xs)
+
+            // Last, so that a small screen shows the button without scrolling.
+            if isLarge {
+                scanningPromise
+                    .accessibilityHidden(true)
+            }
         }
         .padding(Theme.Space.xxl)
         .frame(maxWidth: isLarge ? .infinity : 256)
@@ -713,6 +717,12 @@ struct ContentView: View {
         // Soft enough to read as elevation in light mode, not a blot.
         .shadow(color: .black.opacity(0.3), radius: 24, y: 6)
         .padding(.horizontal, Theme.Space.xl)
+    }
+
+    private var scanningPromise: some View {
+        Label("Nothing is uploaded", systemImage: "lock.fill")
+            .font(.caption2)
+            .foregroundStyle(Theme.accent)
     }
 
     // MARK: - Import handlers

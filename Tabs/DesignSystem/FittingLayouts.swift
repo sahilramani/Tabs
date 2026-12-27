@@ -27,6 +27,8 @@ struct FittingRow<Label: View, Value: View>: View {
                 label
                 value
             }
+            // Buttons and menus center the lines of their label.
+            .multilineTextAlignment(.leading)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
