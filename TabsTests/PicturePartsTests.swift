@@ -10,6 +10,8 @@ import XCTest
 
 final class PicturePartsTests: XCTestCase {
 
+    private let detector = RecurringChargeDetector()
+
     private func text(_ string: String, x: CGFloat = 0.2, y: CGFloat, width: CGFloat = 0.2) -> PositionedText {
         PositionedText(text: string, x: x, y: y, width: width, height: 0.02)
     }
@@ -40,7 +42,7 @@ final class PicturePartsTests: XCTestCase {
             XCTAssertEqual(frames.first?.minY, 0)
             XCTAssertEqual(try XCTUnwrap(frames.last).maxY, 1, accuracy: 0.000001)
             for (above, below) in zip(frames, frames.dropFirst()) {
-                XCTAssertGreaterThan((above.maxY - below.minY) * aspect, 0.4999, "At \(aspect)")
+                XCTAssertGreaterThan((above.maxY - below.minY) * aspect, 0.5999, "At \(aspect)")
             }
         }
     }
@@ -50,7 +52,7 @@ final class PicturePartsTests: XCTestCase {
         let parts = PictureParts(aspect: 2.17)
         for start in stride(from: 0.01, to: 0.06, by: 0.001) as StrideTo<CGFloat> {
             let list = (0..<19).map { text("Line \($0)", y: start + CGFloat($0) * 0.05) }
-            let found = parts.joined(parts.frames.map { read(list, in: $0) })
+            let found = parts.joined(parts.frames.map { read(list, in: $0) }, by: detector.clarity)
             XCTAssertEqual(found.map(\.text), list.map(\.text), "Starting at \(start)")
             for (found, line) in zip(found, list) {
                 XCTAssertEqual(found.y, line.y, accuracy: 0.000001)
@@ -61,10 +63,10 @@ final class PicturePartsTests: XCTestCase {
 
     /// The line in the middle of a picture with two parts, read once by each.
     private func joined(_ first: [PositionedText], _ second: [PositionedText]) -> [String] {
-        let parts = PictureParts(aspect: 1.5)
+        let parts = PictureParts(aspect: 1.3)
         XCTAssertEqual(parts.frames.count, 2)
         let texts = zip([first, second], parts.frames).map { read($0, in: $1) }
-        return parts.joined(texts).sorted { $0.x < $1.x }.map(\.text)
+        return parts.joined(texts, by: detector.clarity).sorted { $0.x < $1.x }.map(\.text)
     }
 
     /// Vision can read a merchant and an amount as one text in one part and as
@@ -76,12 +78,12 @@ final class PicturePartsTests: XCTestCase {
         XCTAssertEqual(joined(together, apart), ["Netflix $15.49"])
     }
 
-    func testTheBetterReadingOfAnAmountStays() {
+    func testTheClearerReadingStays() {
+        let good = [text("Netflix", y: 0.5), text("$11.49", x: 0.8, y: 0.5)]
         for misread in ["511.49", ":11.4¢", "14 49"] {
-            let bad = [text("Hulu", y: 0.5), text(misread, x: 0.8, y: 0.5)]
-            let good = [text("Hulu", y: 0.5), text("$11.49", x: 0.8, y: 0.5)]
-            XCTAssertEqual(joined(bad, good), ["Hulu", "$11.49"])
-            XCTAssertEqual(joined(good, bad), ["Hulu", "$11.49"])
+            let bad = [text("vettn", y: 0.5), text(misread, x: 0.8, y: 0.5)]
+            XCTAssertEqual(joined(bad, good), ["Netflix", "$11.49"])
+            XCTAssertEqual(joined(good, bad), ["Netflix", "$11.49"])
         }
     }
 
@@ -112,7 +114,7 @@ final class PicturePartsTests: XCTestCase {
                 return text
             }
         }
-        XCTAssertEqual(Set(parts.joined(texts).map(\.text)), Set(list.map(\.text)))
-        XCTAssertEqual(parts.joined(texts).count, list.count)
+        let found = parts.joined(texts, by: detector.clarity)
+        XCTAssertEqual(found.map(\.text).sorted(), list.map(\.text).sorted())
     }
 }

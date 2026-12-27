@@ -5,10 +5,10 @@
 //  PRIVACY: Pure on-device geometry. No network, no disk, no logging.
 //
 //  Vision reads a picture best when it is about as high as wide. In a screenshot
-//  it takes some names for upside down, and in a longer picture it finds half of
-//  the text or none. So it gets one part at a time. Neighboring parts share half
-//  of what they show, so that each line is whole in one of them and most lines
-//  are read twice.
+//  it takes some names for upside down, and in a longer picture it finds hardly
+//  any text. So it gets one part at a time. Neighboring parts share more than
+//  half of what they show, because Vision also misses or misreads a line now and
+//  then, and most lines are read twice this way.
 //
 
 import CoreGraphics
@@ -20,7 +20,7 @@ struct PictureParts {
 
     /// - Parameter aspect: The height of the picture as a part of its width.
     init(aspect: CGFloat) {
-        let height: CGFloat = 1, overlap: CGFloat = 0.5
+        let height: CGFloat = 1, overlap: CGFloat = 0.6
         let count = max(1, ((aspect - overlap) / (height - overlap)).rounded(.up))
         let step = count > 1 ? (aspect - height) / (count - 1) : 0
         frames = (0..<Int(count)).map { index in
@@ -29,7 +29,8 @@ struct PictureParts {
     }
 
     /// The texts found in each of the parts, where they are in the picture.
-    func joined(_ texts: [[PositionedText]]) -> [PositionedText] {
+    /// Of two readings of the same text, the clearer one stays.
+    func joined(_ texts: [[PositionedText]], by clarity: (String) -> Int) -> [PositionedText] {
         var found: [(text: PositionedText, part: Int)] = []
         for (part, frame) in frames.enumerated() {
             for var text in texts[part] {
@@ -44,25 +45,16 @@ struct PictureParts {
                 if !isCut { found.append((text, part)) }
             }
         }
-        // The better one of two readings stays.
+        let clearestFirst = Dictionary(grouping: found) { clarity($0.text.text) }.sorted { $0.key > $1.key }
         var joined: [(text: PositionedText, part: Int)] = []
-        for quality in [2, 1, 0] {
-            for new in found where new.text.quality == quality {
-                if !joined.contains(where: { $0.part != new.part && $0.text.overlaps(new.text) }) { joined.append(new) }
-            }
+        for new in clearestFirst.flatMap(\.value) {
+            if !joined.contains(where: { $0.part != new.part && $0.text.overlaps(new.text) }) { joined.append(new) }
         }
         return joined.map(\.text)
     }
 }
 
 private extension PositionedText {
-
-    /// "$11.49" can come out as "511.49" or ":11.4¢" in one of the parts, so an
-    /// amount with its symbol is the best reading, and any amount the next best.
-    var quality: Int {
-        guard RecurringChargeDetector.hasMoney(text) else { return 0 }
-        return RecurringChargeDetector.currencyCode(in: text) == nil ? 1 : 2
-    }
 
     func overlaps(_ other: PositionedText) -> Bool {
         let left = max(x - width / 2, other.x - other.width / 2)

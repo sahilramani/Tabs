@@ -127,13 +127,15 @@ final class LocalStatementScannerService {
         guard let size = UIImage(data: image)?.size, size.width > 0 else { throw StatementScanError.invalidImage }
         let parts = PictureParts(aspect: size.height / size.width)
         let requests = parts.frames.map(Self.textRequest)
+        let detector = detector
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 DispatchQueue.global(qos: .userInitiated).async {
                     continuation.resume(with: Result {
                         // From the data, which also says which way up a photo is.
                         try VNImageRequestHandler(data: image).perform(requests)
-                        return parts.joined(requests.map { ($0.results ?? []).compactMap(PositionedText.init) })
+                        let texts = requests.map { ($0.results ?? []).compactMap(PositionedText.init) }
+                        return parts.joined(texts, by: detector.clarity)
                     })
                 }
             }

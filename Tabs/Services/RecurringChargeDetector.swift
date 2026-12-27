@@ -187,6 +187,13 @@ struct RecurringChargeDetector {
         return merchantName(in: rest) == nil && Self.firstDate(in: rest) == nil
     }
 
+    /// How much of a charge a text shows. Vision can take "$11.49" for "511.49"
+    /// and "Netflix" for "vettn", so the clearer one of two readings is right.
+    func clarity(of text: String) -> Int {
+        if Self.hasMoney(text) { return Self.currencyCode(in: text) == nil ? 1 : 2 }
+        return catalog.knownDisplayName(in: text) == nil ? 0 : 1
+    }
+
     /// The currency a cluster's charges agree on (its most common detected
     /// code), or `nil` when none carried a symbol — in which case the UI
     /// falls back to the device currency.

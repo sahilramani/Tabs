@@ -111,9 +111,8 @@ final class ScreenshotScanTests: XCTestCase {
                 }
                 let charges = try await charges(in: picture)
                 let key = RecurringChargeDetector.key(for: name)
-                XCTAssertEqual(
-                    charges, amounts.map { "undated \(key) \($0)" }, "\(font.fontName) at \(size) pt, \(paper == .black ? "dark" : "light")"
-                )
+                let mode = paper == .black ? "dark" : "light"
+                XCTAssertEqual(charges, amounts.map { "undated \(key) \($0)" }, "\(font.fontName) at \(size) pt, \(mode)")
             }
         }
     }
