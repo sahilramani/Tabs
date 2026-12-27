@@ -83,10 +83,16 @@ private struct StartsEditing: ViewModifier {
     func body(content: Content) -> some View {
         content
             .focused(isFocused)
-            .onAppear {
+            .task {
                 guard isWanted, !hasStarted else { return }
                 hasStarted = true
-                isFocused.wrappedValue = true
+                // Up to iOS 18, a field can't have the cursor until its sheet
+                // is in place, so ask again until it does.
+                for _ in 1...20 {
+                    isFocused.wrappedValue = true
+                    try? await Task.sleep(for: .milliseconds(50))
+                    if isFocused.wrappedValue || Task.isCancelled { return }
+                }
             }
     }
 }
