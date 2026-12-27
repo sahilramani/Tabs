@@ -43,7 +43,7 @@ final class ScreenTests: XCTestCase {
     private var maxPages = 1
     /// Layout faults found on the way, reported together at the end.
     private var faults: [String] = []
-    private var screen = XCUIScreen.main
+    private var display = XCUIScreen.main
     private var posture = ""
 
     override func setUp() async throws {
@@ -64,7 +64,7 @@ final class ScreenTests: XCTestCase {
         hinge.angle = .pi
         defer { hinge.angle = 0 }
         // Both displays are listed, and the one that is off captures black.
-        screen = XCUIScreen.screens.max {
+        display = XCUIScreen.screens.max {
             $0.screenshot().image.size.height < $1.screenshot().image.size.height
         } ?? .main
         posture = "unfolded-"
@@ -222,7 +222,7 @@ final class ScreenTests: XCTestCase {
             if page > 1 { app.swipeUp() }
             // Let the push, sheet or scroll animation finish.
             Thread.sleep(forTimeInterval: 1)
-            let shot = screen.screenshot()
+            let shot = display.screenshot()
             let data = shot.pngRepresentation
             if data == previous { break }
             previous = data
