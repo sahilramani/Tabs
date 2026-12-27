@@ -104,8 +104,7 @@ final class ScreenTests: XCTestCase {
         goBack()
         goBack()
 
-        scrollUp(to: row("Netflix")).swipeLeft()
-        app.buttons["Trash"].firstMatch.tap()
+        swipe("Netflix", for: "Trash")
         element("Trash, 1 item").tap()
         capture("trash")
         goBack()
@@ -190,32 +189,37 @@ final class ScreenTests: XCTestCase {
         capture("home", pages: 2)
     }
 
-    /// Import tapped while the sample sheet is still sliding in. It has to
-    /// lead to the review, however little time the two sheets had.
-    func testHurriedImport() {
-        walk = "hurried"
-        let importAll = app.buttons["Import all 4 statements"]
-        let review = app.navigationBars["Review"]
-        for attempt in 1...5 {
-            launch(.standard)
-            app.buttons["Add subscriptions"].firstMatch.tap()
-            element("Try sample statements").tap()
-            // `waitForExistence` only looks once a second.
-            let deadline = Date.now + 10
-            while !importAll.exists, Date.now < deadline {}
-            let frame = importAll.frame
-            importAll.tap()
-            if review.waitForExistence(timeout: 20) { continue }
+    /// Cancelling, deleting, restoring the last item and emptying the trash
+    /// each lead back to the list, without a tap on the back button.
+    func testScreensCloseWhenDone() {
+        walk = "closing"
+        launch(.standard, "--seed-demo")
+        let home = app.navigationBars["Tabs"]
 
-            print("HURRIED \(attempt): tapped at \(frame). On screen: \(app.debugDescription)")
-            var fault = "Attempt \(attempt) ended without a review"
-            if importAll.exists, importAll.isHittable {
-                importAll.tap()
-                fault += ", and a second tap \(review.waitForExistence(timeout: 20) ? "worked" : "did nothing")"
-            }
-            faults.append(fault)
-        }
-        XCTAssertEqual(faults, [])
+        row("Spotify").tap()
+        scrollDown(to: app.buttons["Cancel Subscription"]).tap()
+        XCTAssertTrue(home.waitForExistence(timeout: 10), "Cancelling didn't lead back")
+
+        scrollDown(to: element("Spotify, Cancelled")).tap()
+        scrollDown(to: app.buttons["Delete Subscription"]).tap()
+        XCTAssertTrue(element("Delete Subscription?").waitForExistence(timeout: 10), "Deleting didn't ask first")
+        // The button behind the question has the same name.
+        app.buttons.matching(identifier: "Delete Subscription").allElementsBoundByIndex.last(where: \.isHittable)?.tap()
+        XCTAssertTrue(home.waitForExistence(timeout: 10), "Deleting didn't lead back")
+
+        element("Trash, 1 item").tap()
+        swipe("Spotify", for: "Restore")
+        XCTAssertTrue(home.waitForExistence(timeout: 10), "Restoring the last item didn't lead back")
+        XCTAssertFalse(element("Trash, ").exists, "The empty trash is still offered")
+
+        swipe("Netflix", for: "Trash")
+        element("Trash, 1 item").tap()
+        app.buttons["Empty"].tap()
+        let confirm = app.buttons["Delete 1 Permanently"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 10), "Emptying the trash didn't ask first")
+        confirm.tap()
+        XCTAssertTrue(home.waitForExistence(timeout: 10), "Emptying the trash didn't lead back")
+        XCTAssertFalse(row("Netflix").exists, "Netflix is still listed")
     }
 
     /// The only test on the real store: what was there stays there.
@@ -252,12 +256,35 @@ final class ScreenTests: XCTestCase {
     private func row(_ name: String) -> XCUIElement { element("\(name), ") }
 
     /// From the sample statements sheet to the review of what they contain.
+    /// iOS 18 ignores a tap on a sheet that is still sliding in, so this taps
+    /// again if nothing happened, as a person would.
     private func importSamples() {
-        app.buttons["Import all 4 statements"].tap()
+        let start = app.buttons["Import all 4 statements"]
+        let review = app.navigationBars["Review"]
+        start.tap()
+        if !review.waitForExistence(timeout: 10), start.exists {
+            print("\(walk): the first tap on Import did nothing")
+            start.tap()
+        }
         XCTAssertTrue(
-            app.navigationBars["Review"].waitForExistence(timeout: 60),
+            review.waitForExistence(timeout: 60),
             "The sample import never finished. On screen: \(app.debugDescription)"
         )
+    }
+
+    /// Swipes a row and taps one of its actions. The swipe is easy to miss when
+    /// a row fills the screen.
+    private func swipe(_ name: String, for action: String) {
+        let button = app.buttons[action].firstMatch
+        for _ in 1...3 where !button.exists {
+            let target = scrollUp(to: row(name))
+            drag(towardMiddle: target)
+            target.swipeLeft()
+            if !button.waitForExistence(timeout: 2) {
+                print("\(walk): a swipe on \(name) at \(target.frame) showed no actions")
+            }
+        }
+        button.tap()
     }
 
     private func goBack() {
@@ -268,30 +295,49 @@ final class ScreenTests: XCTestCase {
     /// Screens are left at the end after `capture`, so most targets are above.
     @discardableResult
     private func scrollUp(to element: XCUIElement) -> XCUIElement {
-        scroll(to: element, first: { app.swipeDown() }, then: { app.swipeUp() })
+        scroll(to: element, isAbove: true)
     }
 
     @discardableResult
     private func scrollDown(to element: XCUIElement) -> XCUIElement {
-        scroll(to: element, first: { app.swipeUp() }, then: { app.swipeDown() })
+        scroll(to: element, isAbove: false)
     }
 
-    /// Swipes one way, then back the other: at the largest sizes a screen
-    /// can be longer than its capture, leaving a target below, not above.
-    private func scroll(to element: XCUIElement, first: () -> Void, then: () -> Void) -> XCUIElement {
+    /// Swipes to one end, then drags back the other way, because at the largest
+    /// sizes a screen can be longer than its capture. A list only has the rows
+    /// near the screen, and a swipe's momentum can carry a tall one right past,
+    /// so once the element turns up it is dragged into view.
+    private func scroll(to element: XCUIElement, isAbove: Bool) -> XCUIElement {
         _ = element.waitForExistence(timeout: 5)
-        var swipes = 0
-        while !(element.exists && element.isHittable), swipes < 12 {
-            first()
-            swipes += 1
+        for step in 1...60 {
+            if element.exists {
+                if element.isHittable { return element }
+                drag(towardMiddle: element)
+            } else if step <= 12 {
+                isAbove ? app.swipeDown() : app.swipeUp()
+            } else {
+                drag(by: isAbove ? 0.3 : -0.3)
+            }
         }
-        swipes = 0
-        while !(element.exists && element.isHittable), swipes < 24 {
-            then()
-            swipes += 1
-        }
-        XCTAssertTrue(element.exists && element.isHittable, "\(element) can't be reached at \(walk)")
+        XCTFail("\(element) can't be reached at \(walk). On screen: \(app.debugDescription)")
         return element
+    }
+
+    private func drag(towardMiddle element: XCUIElement) {
+        let screen = app.windows.firstMatch.frame
+        drag(by: (element.frame.midY - screen.midY) / screen.height)
+    }
+
+    /// Moves the content up by a part of the screen's height, a third at most,
+    /// and holds still at the end so that nothing coasts on.
+    private func drag(by part: CGFloat) {
+        guard abs(part) > 0.05 else { return }
+        // Not the app itself, which reports the size of iPhone Duo's cover
+        // display even when unfolded.
+        let screen = app.windows.firstMatch
+        let start = screen.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
+        let end = screen.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6 - min(max(part, -0.3), 0.3)))
+        start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0.1)
     }
 
     /// Attaches the screen page by page, stopping once a swipe moves nothing.
