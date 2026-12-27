@@ -175,7 +175,6 @@ struct ScanReviewView: View {
 
         let (updates, inserts) = Self.plan(drafts: chosen, against: existingSubscriptions)
 
-        var touched: [Subscription] = []
         // Re-importing a newer statement updates the matched live record in
         // place instead of creating a duplicate.
         for (existing, draft) in updates {
@@ -185,20 +184,16 @@ struct ScanReviewView: View {
             existing.renewalDate = draft.renewalDate
             existing.currencyCode = draft.currencyCode
             existing.charges = draft.transactions.map(ChargeRecord.init(transaction:))
-            touched.append(existing)
         }
         for draft in inserts {
             let subscription = Subscription(draft: draft, source: sourceLabel)
             modelContext.insert(subscription)
-            touched.append(subscription)
         }
 
         // Schedule/refresh local reminders off the main actor; persistence is done.
         Task {
             await NotificationManager.shared.requestAuthorization()
-            for subscription in touched {
-                await NotificationManager.shared.scheduleRenewalReminder(for: subscription)
-            }
+            await NotificationManager.shared.refreshReminders(in: modelContext)
         }
 
         dismiss()
@@ -345,57 +340,55 @@ private struct CandidateCard: View {
     }
 
     private var chipRow: some View {
-        // Wrapping layout isn't needed — at most three chips plus one badge —
-        // but keep them scrollable so long badge copy never truncates edits.
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                if draft.isAlreadyTracked {
-                    ReviewChip(text: "Already tracked — will update", style: .warning)
-                }
-                if draft.amountsVary {
-                    ReviewChip(text: "Amounts vary — looks one-off", style: .gray)
-                }
-                if draft.cycleUnknown {
-                    ReviewChip(text: "Seen once — check the cycle", style: .gray)
-                }
+        // Wraps rather than scrolls: on a narrow screen a scrolling row hid
+        // the charges chip past the card edge with nothing to say it was there.
+        ChipFlow(spacing: 8) {
+            if draft.isAlreadyTracked {
+                ReviewChip(text: "Already tracked — will update", style: .warning)
+            }
+            if draft.amountsVary {
+                ReviewChip(text: "Amounts vary — looks one-off", style: .gray)
+            }
+            if draft.cycleUnknown {
+                ReviewChip(text: "Seen once — check the cycle", style: .gray)
+            }
 
-                // Cycle chip doubles as the editor. Changing it realigns the
-                // renewal date in the setter, so a draft saved as Yearly
-                // doesn't keep a monthly renewal.
-                Menu {
-                    Picker("Cycle", selection: Binding(
-                        get: { draft.billingCycle },
-                        set: { draft.realignRenewal(to: $0) }
-                    )) {
-                        ForEach(BillingCycle.allCases) { cycle in
-                            Text(cycle.displayName).tag(cycle)
-                        }
+            // Cycle chip doubles as the editor. Changing it realigns the
+            // renewal date in the setter, so a draft saved as Yearly
+            // doesn't keep a monthly renewal.
+            Menu {
+                Picker("Cycle", selection: Binding(
+                    get: { draft.billingCycle },
+                    set: { draft.realignRenewal(to: $0) }
+                )) {
+                    ForEach(BillingCycle.allCases) { cycle in
+                        Text(cycle.displayName).tag(cycle)
                     }
-                } label: {
-                    ReviewChip(text: draft.billingCycle.displayName, style: .gray)
                 }
-                .buttonStyle(.plain)
+            } label: {
+                ReviewChip(text: draft.billingCycle.displayName, style: .gray)
+            }
+            .buttonStyle(.plain)
 
-                if !draft.transactions.isEmpty {
-                    Button(action: onToggleEvidence) {
-                        ReviewChip(
-                            text: "\(draft.transactionCount) charge\(draft.transactionCount == 1 ? "" : "s")",
-                            style: .accent
-                        )
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("View detected charges")
-                }
-
-                // The renewal date is the least load-bearing chip; when a
-                // state badge is taking up the row, drop it rather than
-                // pushing the informative chips off the card edge.
-                if !draft.isAlreadyTracked && !draft.amountsVary {
+            if !draft.transactions.isEmpty {
+                Button(action: onToggleEvidence) {
                     ReviewChip(
-                        text: "Next \(draft.renewalDate.formatted(.dateTime.month(.abbreviated).day()))",
-                        style: .gray
+                        text: "\(draft.transactionCount) charge\(draft.transactionCount == 1 ? "" : "s")",
+                        style: .accent
                     )
                 }
+                .buttonStyle(.plain)
+                .accessibilityLabel("View detected charges")
+            }
+
+            // The renewal date is the least load-bearing chip; when a
+            // state badge is taking up the row, drop it rather than
+            // pushing the informative chips off the card edge.
+            if !draft.isAlreadyTracked && !draft.amountsVary {
+                ReviewChip(
+                    text: "Next \(draft.renewalDate.formatted(.dateTime.month(.abbreviated).day()))",
+                    style: .gray
+                )
             }
         }
     }
@@ -435,6 +428,47 @@ private struct CandidateCard: View {
 
 // MARK: - Chip
 
+/// Lays chips out left to right, wrapping to a new line when one won't fit.
+private struct ChipFlow: Layout {
+    var spacing: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        arrange(subviews, width: proposal.width ?? .infinity).size
+    }
+
+    func placeSubviews(
+        in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
+    ) {
+        for (subview, frame) in zip(subviews, arrange(subviews, width: bounds.width).frames) {
+            subview.place(
+                at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
+                proposal: ProposedViewSize(frame.size)
+            )
+        }
+    }
+
+    private func arrange(_ subviews: Subviews, width: CGFloat) -> (size: CGSize, frames: [CGRect]) {
+        var frames: [CGRect] = []
+        var x: CGFloat = 0, y: CGFloat = 0, lineHeight: CGFloat = 0, widest: CGFloat = 0
+        for subview in subviews {
+            let size = subview.sizeThatFits(ProposedViewSize(width: width, height: nil))
+            if x > 0, x + size.width > width {
+                x = 0
+                y += lineHeight + spacing
+                lineHeight = 0
+            }
+            frames.append(CGRect(origin: CGPoint(x: x, y: y), size: size))
+            x += size.width + spacing
+            lineHeight = max(lineHeight, size.height)
+            widest = max(widest, x - spacing)
+        }
+        // Claim the whole offered width. Shrinking to the widest line gets that
+        // width back rounded, which can wrap the line again at placement and
+        // overflow the height reported here.
+        return (CGSize(width: width.isFinite ? width : widest, height: y + lineHeight), frames)
+    }
+}
+
 /// A small rounded badge used across the review cards. 12/600, radius 7.
 private struct ReviewChip: View {
     enum Style { case gray, accent, warning }
@@ -449,7 +483,7 @@ private struct ReviewChip: View {
             .padding(.horizontal, 8)
             .padding(.vertical, 4)
             .background(background, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-            .fixedSize()
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     private var foreground: Color {

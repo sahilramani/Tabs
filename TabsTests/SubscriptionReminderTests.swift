@@ -10,6 +10,7 @@
 import XCTest
 @testable import Tabs
 
+@MainActor
 final class SubscriptionReminderTests: XCTestCase {
 
     private func date(_ year: Int, _ month: Int, _ day: Int, hour: Int = 12) -> Date {
@@ -30,67 +31,67 @@ final class SubscriptionReminderTests: XCTestCase {
 
     func testFireDateIsLeadDaysBeforeRenewal() {
         let renewal = date(2026, 7, 19)
-        let now = date(2026, 7, 1)
-        let fire = NotificationManager.fireDate(for: renewal, daysBefore: 3, now: now)
+        let fire = NotificationManager.fireDate(for: renewal, daysBefore: 3)
         XCTAssertEqual(
             Calendar.current.startOfDay(for: fire),
             Calendar.current.startOfDay(for: date(2026, 7, 16))
         )
     }
 
-    func testFireDateNeverInThePast() {
-        let renewal = date(2026, 7, 19)
-        let now = date(2026, 7, 18)   // the 3-days-before moment is already gone
-        let fire = NotificationManager.fireDate(for: renewal, daysBefore: 3, now: now)
-        XCTAssertGreaterThan(fire, now)
-    }
-
     func testZeroDaysMeansRenewalDay() {
         let renewal = date(2026, 7, 19)
-        let now = date(2026, 7, 1)
-        let fire = NotificationManager.fireDate(for: renewal, daysBefore: 0, now: now)
+        let fire = NotificationManager.fireDate(for: renewal, daysBefore: 0)
         XCTAssertEqual(
             Calendar.current.startOfDay(for: fire),
             Calendar.current.startOfDay(for: renewal)
         )
     }
 
-    // MARK: - Upcoming reminders
+    // MARK: - The plan
 
-    func testFireDatesCoverTheNextThreeRenewals() {
-        let renewal = date(2026, 7, 19)
-        let now = date(2026, 7, 1)
-        let fires = NotificationManager.fireDates(
-            for: renewal, cycle: .monthly, daysBefore: 3, now: now
-        )
-        let days = fires.map { Calendar.current.startOfDay(for: $0) }
-        XCTAssertEqual(days, [date(2026, 7, 16), date(2026, 8, 16), date(2026, 9, 16)].map {
-            Calendar.current.startOfDay(for: $0)
-        })
+    private func subscription(
+        _ name: String = "Netflix", cycle: BillingCycle = .monthly, renews: Date, lead: Int = 3
+    ) -> Subscription {
+        Subscription(name: name, price: 10, billingCycle: cycle, renewalDate: renews, reminderDaysBefore: lead)
     }
 
-    func testMonthEndRenewalsDoNotDriftToTheTwentyEighth() {
-        let dates = BillingCycle.monthly.renewalDates(startingAt: date(2026, 1, 31), count: 3)
-        let days = dates.map { Calendar.current.component(.day, from: $0) }
-        XCTAssertEqual(days, [31, 28, 31])
-    }
+    private func days(_ dates: [Date]) -> [Date] { dates.map { Calendar.current.startOfDay(for: $0) } }
 
-    func testOnlyThePastDueFirstReminderIsClamped() {
-        let renewal = date(2026, 7, 19)
-        let now = date(2026, 7, 18)
-        let fires = NotificationManager.fireDates(
-            for: renewal, cycle: .weekly, daysBefore: 3, now: now
+    func testPlanCoversAYearOfMonthlyRenewals() {
+        let plan = NotificationManager.plan(
+            for: [subscription(renews: date(2026, 7, 19))], now: date(2026, 7, 1)
         )
-        XCTAssertEqual(fires.count, 3)
-        XCTAssertTrue(fires.allSatisfy { $0 > now })
+        XCTAssertEqual(plan.count, 12)
         XCTAssertEqual(
-            Calendar.current.startOfDay(for: fires[1]),
-            Calendar.current.startOfDay(for: date(2026, 7, 23))
+            days(plan.prefix(3).map(\.fireDate)),
+            days([date(2026, 7, 16), date(2026, 8, 16), date(2026, 9, 16)])
         )
+    }
+
+    func testReminderWhoseMomentHasPassedIsSkippedNotFired() {
+        let plan = NotificationManager.plan(
+            for: [subscription(renews: date(2026, 7, 19))], now: date(2026, 7, 18)
+        )
+        XCTAssertEqual(days([plan[0].fireDate]), days([date(2026, 8, 16)]))
+    }
+
+    func testPlanStaysUnderTheLimitAndKeepsEveryNextReminder() {
+        let weekly = (0..<20).map { subscription("W\($0)", cycle: .weekly, renews: date(2026, 7, 10)) }
+        let yearly = subscription("Yearly", cycle: .yearly, renews: date(2027, 6, 1))
+        let plan = NotificationManager.plan(for: weekly + [yearly], now: date(2026, 7, 1))
+        XCTAssertEqual(plan.count, NotificationManager.pendingLimit)
+        XCTAssertTrue(plan.contains { $0.identifier == "\(yearly.id.uuidString).0" })
+    }
+
+    func testCancelledAndTrashedAreNotPlanned() {
+        let cancelled = subscription(renews: date(2026, 7, 19)); cancelled.cancelledAt = date(2026, 7, 1)
+        let trashed = subscription(renews: date(2026, 7, 19)); trashed.moveToTrash()
+        XCTAssertTrue(NotificationManager.plan(for: [cancelled, trashed], now: date(2026, 7, 1)).isEmpty)
     }
 
     func testRequestIdentifiersIncludeTheLegacySingleReminder() {
         let ids = NotificationManager.requestIdentifiers(base: "ABC")
-        XCTAssertEqual(ids, ["ABC", "ABC.0", "ABC.1", "ABC.2"])
+        XCTAssertEqual(ids.first, "ABC")
+        XCTAssertEqual(ids.count, NotificationManager.occurrencesPerSubscription + 1)
     }
 }

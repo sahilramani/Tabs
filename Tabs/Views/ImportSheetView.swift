@@ -30,14 +30,17 @@ struct ImportSheetView: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            header
-            optionCard
-            sampleCard
-            footer
-            Spacer(minLength: 0)
+        // Scrolls only when wrapped captions outgrow the fixed detent.
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                header
+                optionCard
+                sampleCard
+                footer
+            }
+            .padding(20)
         }
-        .padding(20)
+        .scrollBounceBehavior(.basedOnSize)
         .presentationDetents([.height(560)])
         .presentationDragIndicator(.visible)
     }
@@ -134,6 +137,8 @@ struct ImportSheetView: View {
                     Text(subtitle)
                         .font(.footnote)
                         .foregroundStyle(Theme.secondary)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
 
                 Spacer(minLength: 8)

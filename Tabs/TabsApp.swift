@@ -15,7 +15,15 @@ import SwiftData
 struct TabsApp: App {
 
     /// A single, app-wide SwiftData container backed by local disk only.
-    let modelContainer: ModelContainer = TabsApp.makeContainer()
+    let modelContainer: ModelContainer
+
+    @State private var storeIssue: StoreIssue?
+
+    init() {
+        let store = Self.openStore()
+        modelContainer = store.container
+        _storeIssue = State(initialValue: store.issue)
+    }
 
     var body: some Scene {
         WindowGroup {
@@ -26,6 +34,15 @@ struct TabsApp: App {
                 // Release; never touches a store that already has data.
                 .onAppear(perform: seedDemoDataIfRequested)
                 #endif
+                .alert(
+                    storeIssue?.title ?? "",
+                    isPresented: Binding(get: { storeIssue != nil }, set: { if !$0 { storeIssue = nil } }),
+                    presenting: storeIssue
+                ) { _ in
+                    Button("OK", role: .cancel) {}
+                } message: { issue in
+                    Text(issue.message)
+                }
         }
         .modelContainer(modelContainer)
     }
@@ -72,70 +89,99 @@ struct TabsApp: App {
     }
     #endif
 
-    /// Builds the on-device store at `url`, or at SwiftData's default
-    /// location when `url` is nil. The schema is versioned (`TabsMigrationPlan`)
-    /// so model changes migrate instead of failing. If the store still can't
-    /// be opened, it is moved aside, not deleted, and a fresh one is created:
-    /// the app keeps launching, and the old file stays on the device where a
-    /// later build can recover it.
-    static func makeContainer(at url: URL? = nil) -> ModelContainer {
-        let schema = Schema(versionedSchema: SchemaV1.self)
-        // `cloudKitDatabase: .none` keeps data strictly on-device — no iCloud sync.
-        let configuration: ModelConfiguration
-        if let url {
-            configuration = ModelConfiguration(schema: schema, url: url, cloudKitDatabase: .none)
-        } else {
-            configuration = ModelConfiguration(
-                schema: schema,
-                isStoredInMemoryOnly: false,
-                cloudKitDatabase: .none
-            )
+    /// What went wrong opening the store, told to the user once at launch.
+    enum StoreIssue: Equatable {
+        /// The store was unreadable: set aside, with a new one in its place.
+        case movedAside
+        /// Nothing could be opened on disk; this session lives in memory.
+        case notSaving
+
+        var title: String {
+            switch self {
+            case .movedAside: return "Couldn't Open Your List"
+            case .notSaving:  return "Changes Won't Be Saved"
+            }
         }
 
-        func open() throws -> ModelContainer {
-            try ModelContainer(
-                for: schema,
-                migrationPlan: TabsMigrationPlan.self,
-                configurations: [configuration]
-            )
-        }
-
-        do {
-            return try open()
-        } catch {
-            moveStoreAside(at: configuration.url)
-            do {
-                return try open()
-            } catch {
-                // A second failure on a freshly-cleared path means an in-memory
-                // fallback is the only way to keep the app usable this session.
-                let memoryOnly = ModelConfiguration(
-                    schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none
-                )
-                guard let container = try? ModelContainer(for: schema, configurations: [memoryOnly]) else {
-                    fatalError("Failed to create even an in-memory ModelContainer: \(error)")
-                }
-                return container
+        var message: String {
+            switch self {
+            case .movedAside:
+                return "Tabs started a new list and kept the old file on this iPhone. Import your statements again to rebuild it."
+            case .notSaving:
+                return "Tabs couldn't open its storage. Anything you add now is lost when the app closes. Free up some space, then reopen Tabs."
             }
         }
     }
 
-    /// Renames the SwiftData store file and its SQLite sidecars to
-    /// `<name>.unreadable-<timestamp>[-wal|-shm]`, so a fresh store can be
-    /// created at the original path without destroying the old data.
-    static func moveStoreAside(at url: URL, now: Date = Date()) {
+    /// Opens the on-device store at `url`, or at SwiftData's default location.
+    ///
+    /// Changes to `Subscription` so far are new optional or defaulted fields,
+    /// which SwiftData migrates by itself from any shipped version. There is
+    /// deliberately no `SchemaMigrationPlan`: a plan rejects stores that match
+    /// none of its versions, so it would have to describe 0.1.0's model too.
+    ///
+    /// An unreadable store is set aside, never deleted. If a new one can't be
+    /// opened either, the problem isn't the file, so it goes back.
+    static func openStore(at url: URL? = nil) -> (container: ModelContainer, issue: StoreIssue?) {
+        let schema = Schema([Subscription.self])
+        // `cloudKitDatabase: .none` keeps data strictly on-device, no iCloud sync.
+        let configuration = url.map {
+            ModelConfiguration(schema: schema, url: $0, cloudKitDatabase: .none)
+        } ?? ModelConfiguration(schema: schema, isStoredInMemoryOnly: false, cloudKitDatabase: .none)
+
+        if let container = try? ModelContainer(for: schema, configurations: [configuration]) {
+            return (container, nil)
+        }
+        if let aside = moveStoreAside(at: configuration.url) {
+            if let container = try? ModelContainer(for: schema, configurations: [configuration]) {
+                return (container, .movedAside)
+            }
+            restoreStore(from: aside, to: configuration.url)
+        }
+
+        let memoryOnly = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none)
+        do {
+            return (try ModelContainer(for: schema, configurations: [memoryOnly]), .notSaving)
+        } catch {
+            fatalError("Failed to create even an in-memory ModelContainer: \(error)")
+        }
+    }
+
+    private static let storeSuffixes = ["", "-wal", "-shm"]
+
+    /// Renames the store and its SQLite sidecars to
+    /// `<name>.unreadable-<id>[-wal|-shm]` and returns the new base URL, or
+    /// `nil` with everything back in place if any part couldn't move.
+    static func moveStoreAside(at url: URL) -> URL? {
+        let aside = URL(fileURLWithPath: url.path + ".unreadable-\(UUID().uuidString)")
         let fileManager = FileManager.default
-        let stamp = Int(now.timeIntervalSince1970)
-        for suffix in ["", "-wal", "-shm"] {
+        var moved: [(from: URL, to: URL)] = []
+        for suffix in storeSuffixes {
             let source = URL(fileURLWithPath: url.path + suffix)
             guard fileManager.fileExists(atPath: source.path) else { continue }
-            let destination = URL(fileURLWithPath: url.path + ".unreadable-\(stamp)" + suffix)
+            let destination = URL(fileURLWithPath: aside.path + suffix)
             do {
                 try fileManager.moveItem(at: source, to: destination)
+                moved.append((source, destination))
             } catch {
-                // Couldn't move it (e.g. a name clash): clearing the path is
-                // still the only way to launch, so fall back to removing it.
-                try? fileManager.removeItem(at: source)
+                for step in moved { try? fileManager.moveItem(at: step.to, to: step.from) }
+                return nil
+            }
+        }
+        return aside
+    }
+
+    /// Undoes `moveStoreAside`, replacing whatever a failed open left behind.
+    static func restoreStore(from aside: URL, to url: URL) {
+        let fileManager = FileManager.default
+        // Nothing was set aside, so there is nothing to put back.
+        guard fileManager.fileExists(atPath: aside.path) else { return }
+        for suffix in storeSuffixes {
+            let original = URL(fileURLWithPath: url.path + suffix)
+            let saved = URL(fileURLWithPath: aside.path + suffix)
+            try? fileManager.removeItem(at: original)
+            if fileManager.fileExists(atPath: saved.path) {
+                try? fileManager.moveItem(at: saved, to: original)
             }
         }
     }

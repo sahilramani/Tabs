@@ -50,15 +50,21 @@ enum BillingCycle: String, Codable, CaseIterable, Identifiable, Sendable {
         return calendar.date(byAdding: component, value: value, to: date) ?? date
     }
 
-    /// The renewal at `date` followed by the next `count - 1` renewals, each
-    /// offset from `date` itself rather than chained, so a cycle anchored on
-    /// the 31st lands on the last day of short months without drifting to
-    /// the 28th for the rest of the year.
-    func renewalDates(startingAt date: Date, count: Int, calendar: Calendar = .current) -> [Date] {
+    /// The date `cycles` whole cycles after `date`.
+    ///
+    /// `billingDay` is the day of the month the charge really falls on. A
+    /// charge on the 31st lands on Feb 28, and without the original day every
+    /// later renewal would be stuck on the 28th.
+    func renewal(
+        _ cycles: Int, after date: Date, billingDay: Int? = nil, calendar: Calendar = .current
+    ) -> Date {
         let (component, value) = period
-        return (0..<max(count, 0)).map { n in
-            calendar.date(byAdding: component, value: value * n, to: date) ?? date
-        }
+        guard let next = calendar.date(byAdding: component, value: value * cycles, to: date) else { return date }
+        guard component != .day, let billingDay,
+              let daysInMonth = calendar.range(of: .day, in: .month, for: next)?.count
+        else { return next }
+        let shift = min(billingDay, daysInMonth) - calendar.component(.day, from: next)
+        return calendar.date(byAdding: .day, value: shift, to: next) ?? next
     }
 
     /// Multiplier that converts a single charge in this cycle into its

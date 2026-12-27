@@ -249,6 +249,45 @@ final class RecurringChargeDetectorTests: XCTestCase {
         )
     }
 
+    func testRollRenewalForwardKeepsMonthEndAnchor() {
+        // Jan 31 → Feb 28 → Mar 31, not Mar 28: each step is offset from the
+        // original date, so February's short month doesn't stick.
+        let calendar = Calendar.current
+        let subscription = Subscription(
+            name: "Gym",
+            price: Decimal(string: "40")!,
+            billingCycle: .monthly,
+            renewalDate: date(2026, 1, 31)
+        )
+
+        XCTAssertTrue(subscription.rollRenewalForward(now: date(2026, 3, 15), calendar: calendar))
+        XCTAssertTrue(calendar.isDate(subscription.renewalDate, inSameDayAs: date(2026, 3, 31)))
+    }
+
+    func testMonthEndSurvivesRollingOneMonthAtATime() {
+        // The app opened every month: Feb 28 is saved, and the 31st must
+        // still come back in March.
+        let calendar = Calendar.current
+        let subscription = Subscription(
+            name: "Gym", price: 40, billingCycle: .monthly, renewalDate: date(2026, 1, 31)
+        )
+        subscription.rollRenewalForward(now: date(2026, 2, 5), calendar: calendar)
+        XCTAssertTrue(calendar.isDate(subscription.renewalDate, inSameDayAs: date(2026, 2, 28)))
+        subscription.rollRenewalForward(now: date(2026, 3, 5), calendar: calendar)
+        XCTAssertTrue(calendar.isDate(subscription.renewalDate, inSameDayAs: date(2026, 3, 31)))
+    }
+
+    func testEditedRenewalDateReplacesTheRememberedBillingDay() {
+        let calendar = Calendar.current
+        let subscription = Subscription(
+            name: "Gym", price: 40, billingCycle: .monthly, renewalDate: date(2026, 1, 31)
+        )
+        subscription.rollRenewalForward(now: date(2026, 2, 5), calendar: calendar)
+        subscription.renewalDate = date(2026, 2, 15)
+        subscription.rollRenewalForward(now: date(2026, 3, 1), calendar: calendar)
+        XCTAssertTrue(calendar.isDate(subscription.renewalDate, inSameDayAs: date(2026, 3, 15)))
+    }
+
     func testRollRenewalForwardLeavesFutureDateUntouchedAndReturnsFalse() {
         let calendar = Calendar.current
         let now = date(2025, 6, 15)

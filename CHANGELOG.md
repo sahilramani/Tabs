@@ -22,13 +22,23 @@ heuristics may still change between releases.
   that has not shipped, and no longer advertises iPad support.
 
 ### Fixed
+- Tabs no longer crashes on launch on early iOS 27.2 runtimes when a renewal
+  is overdue. Rolling the date forward used `Date`'s `>=`, which those
+  runtimes are missing.
+- A subscription that renews on the 31st stays on the 31st. Rolling it through
+  February used to move it to the 28th for good.
 - Renewal reminders keep coming when Tabs isn't opened. Each subscription had
   one reminder, and the next was only scheduled when the app came to the
   foreground, so a forgotten subscription went quiet after one cycle. Tabs now
-  schedules the next three renewals and tops them up on every launch.
-- A store that can't be opened is moved aside instead of deleted. The app used
-  to remove the database and start empty; the old file now stays on the
-  device, and the schema is versioned so future model changes migrate.
+  schedules up to a year of monthly renewals, within the limit iOS puts on
+  pending notifications, and tops them up whenever it is opened.
+- Reminders resume after notification permission is turned back on. A
+  subscription saved while it was off never got one.
+- A store that can't be opened is set aside instead of deleted, and Tabs says
+  so. It used to remove the database and start empty without a word.
+- iPhone Duo: the review screen's chips wrap instead of running off the card
+  when folded, the import sheet's captions wrap, and the home list keeps to a
+  readable width when unfolded.
 - The home and detail screens survive accessibility text sizes. The
   subscription name hyphenated mid-word, the price clipped to "$1 5.4", and
   the ALPHA badge truncated to "ALP..."; the spend figure, subscription name,
