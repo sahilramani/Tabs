@@ -24,9 +24,9 @@ case before writing code.
 - Xcode 26+ (the design layer uses the iOS 26 `glassEffect` symbol)
 - iOS 17.0+ runtime target
 
-Open `Tabs.xcodeproj` and run on a device or simulator. Vision OCR returns no
-text on a blank simulator photo library, so test the screenshot path with a real
-statement image or use the PDF path.
+Open `Tabs.xcodeproj` and run on a device or simulator. A simulator's photo
+library has no statements in it, so to test the screenshot path, drag the made-up
+bank screens in `TabsTests/Screens` onto the simulator.
 
 ## Workflow
 
@@ -73,6 +73,9 @@ For shipping a beta to TestFlight, see [RELEASING.md](RELEASING.md).
 
 Unit coverage lives in `TabsTests/`, with the detector logic in
 `RecurringChargeDetectorTests.swift`. Run them in Xcode (Cmd-U) or `make test`.
+
+If your bank's app isn't read correctly, `StatementRowsTests.swift` describes a
+screen by where its texts stand. Add its layout there, never a real screenshot.
 
 If you touch a screen, run `make screens`. It opens every screen at four text
 sizes, in light and dark, and saves screenshots to `build/screens`. Look at the

@@ -12,6 +12,10 @@ heuristics may still change between releases.
 ## [0.3.1] - 2026-12-27
 
 ### Added
+- Several screenshots can be scanned at once, and a scan of more than one
+  document shows how far it is.
+- The review points out a subscription that was charged after you cancelled it.
+- About links to the privacy policy.
 - `scripts/make-icon-layers.py` splits the icon artwork into the four layers
   Icon Composer needs for a layered iOS 26+ app icon, asserting every shape in
   the source SVG lands in exactly one layer.
@@ -20,6 +24,19 @@ heuristics may still change between releases.
   unit tests, on iOS 17.5 through 27.3 and on iPhone Duo.
 
 ### Changed
+- A subscription's price is its latest charge. It was the average of all
+  charges found, which is a price nobody pays once it has changed.
+- Reminders arrive at nine in the morning and say when the subscription renews.
+  They came at the time of day it was entered, and said "soon".
+- A scan that finds nothing says what Tabs looks for, and offers to add the
+  subscription by hand. It was an alert titled "Couldn't Import".
+- The home screen has one button to add the first subscription instead of two,
+  and no warning sign above it.
+- The lines between rows start at the name, and the cards on the review screen
+  fade out under the Save button.
+- About shows the app's icon, and the build number behind the version.
+- The privacy policy and About say that a backup of the iPhone includes the
+  list, as it does for every app.
 - CI builds and tests against the iOS 27 SDK (Xcode 27) as well as Xcode 26,
   on the newest iOS each has instead of the first simulator listed.
 - Rows on the home screen fade out under the add button, which used to sit on
@@ -35,6 +52,16 @@ heuristics may still change between releases.
   that has not shipped, and no longer advertises iPad support.
 
 ### Fixed
+- Scanning a screenshot of a bank app finds the charges in it. Text recognition
+  reads a picture one column at a time, so no merchant was ever on a line with
+  its amount, and the scan came back empty.
+- Importing a newer statement keeps the earlier charges of a subscription, the
+  name you gave it, and a yearly cycle that a single charge can't show. It used
+  to replace all of that, and to add a renamed subscription a second time.
+- Statements that write dates as "Dec 18" no longer lose every merchant that
+  Tabs doesn't know by name.
+- Money that comes in isn't taken for a charge, nor a date like 18.12.2026 for
+  a price, and a known brand has to start a word: "Paws" isn't AWS.
 - Tabs no longer crashes on launch on early iOS 27.2 runtimes when a renewal
   is overdue. Rolling the date forward used `Date`'s `>=`, which those
   runtimes are missing.
