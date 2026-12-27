@@ -36,6 +36,9 @@ heuristics may still change between releases.
   subscription saved while it was off never got one.
 - A store that can't be opened is set aside instead of deleted, and Tabs says
   so. It used to remove the database and start empty without a word.
+- iPhone Duo: the review screen's chips wrap instead of running off the card
+  when folded, the import sheet's captions wrap, and the home list keeps to a
+  readable width when unfolded.
 - The home and detail screens survive accessibility text sizes. The
   subscription name hyphenated mid-word, the price clipped to "$1 5.4", and
   the ALPHA badge truncated to "ALP..."; the spend figure, subscription name,

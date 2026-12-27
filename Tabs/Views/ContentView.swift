@@ -25,6 +25,9 @@ struct ContentView: View {
     @Query(sort: \Subscription.renewalDate, order: .forward)
     private var subscriptions: [Subscription]
 
+    private static let maxListWidth: CGFloat = 600
+    @State private var listWidth: CGFloat = 0
+
     /// The on-device scanner. Stateless, so a single shared instance is fine.
     private let scanner = LocalStatementScannerService()
 
@@ -396,6 +399,14 @@ struct ContentView: View {
             .listStyle(.insetGrouped)
             // Keep the last row clear of the floating add button.
             .contentMargins(.bottom, 96, for: .scrollContent)
+            // On a wide screen (an unfolded iPhone Duo) hold the rows to a
+            // readable column so a name and its price stay together.
+            .contentMargins(
+                .horizontal,
+                listWidth > Self.maxListWidth + 40 ? (listWidth - Self.maxListWidth) / 2 : nil,
+                for: .scrollContent
+            )
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { listWidth = $0 }
         }
     }
 
