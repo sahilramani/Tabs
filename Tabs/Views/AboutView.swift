@@ -85,9 +85,11 @@ struct AboutView: View {
 
     private func privacyRow(_ text: String) -> some View {
         HStack(alignment: .top, spacing: Theme.Space.s) {
+            // VoiceOver would read it as "Selected".
             Image(systemName: "checkmark.circle.fill")
                 .font(.footnote)
                 .foregroundStyle(Theme.accent)
+                .accessibilityHidden(true)
             Text(text)
                 .font(.tabsCaption)
                 .foregroundStyle(Theme.secondary)
@@ -114,6 +116,7 @@ struct AboutView: View {
                         Image(systemName: "arrow.up.right")
                             .font(.caption2)
                             .foregroundStyle(Theme.tertiary)
+                            .accessibilityHidden(true)
                     }
                 }
                 .font(.tabsSubhead)

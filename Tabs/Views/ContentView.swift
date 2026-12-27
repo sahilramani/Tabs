@@ -485,6 +485,7 @@ struct ContentView: View {
         return banner {
             Image(systemName: "bell.slash.fill")
                 .foregroundStyle(Theme.warning)
+                .accessibilityHidden(true)
             message {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Renewal reminders are off")

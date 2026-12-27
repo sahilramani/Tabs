@@ -165,6 +165,7 @@ struct ImportSheetView: View {
         HStack(spacing: 6) {
             Image(systemName: "lock")
                 .font(.caption)
+                .accessibilityHidden(true)
             Text("Everything is read locally. Nothing leaves this iPhone.")
                 .font(.caption)
         }

@@ -165,6 +165,7 @@ private struct TrashRow: View {
             if let deletedAt = subscription.deletedAt {
                 HStack(spacing: Theme.Space.xs) {
                     Image(systemName: "trash")
+                        .accessibilityHidden(true)
                     Text("Deleted \(deletedAt.formatted(.dateTime.month().day()))")
                 }
                 .font(.tabsCaption)

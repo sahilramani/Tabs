@@ -88,10 +88,11 @@ struct TabsApp: App {
         // statement evidence behind a subscription (used for demos/screenshots).
         func monthly(_ amount: Decimal, _ merchant: String, months: Int) -> [ChargeRecord] {
             (1...months).map { i in
-                ChargeRecord(
+                let date = Date.now.addingTimeInterval(-day * 30 * Double(i))
+                return ChargeRecord(
                     amount: amount,
-                    date: .now.addingTimeInterval(-day * 30 * Double(i)),
-                    rawLine: merchant,
+                    date: date,
+                    rawLine: "\(date.formatted(.dateTime.month(.twoDigits).day(.twoDigits))) \(merchant)",
                     currencyCode: "USD"
                 )
             }
@@ -103,17 +104,17 @@ struct TabsApp: App {
         // path that crashed at launch on early iOS 27.2 runtimes.
         let samples = [
             Subscription(name: "Netflix", price: 15.49, billingCycle: .monthly, renewalDate: .now.addingTimeInterval(day * 3), source: "bank statements", currencyCode: "USD",
-                         charges: monthly(15.49, "03/15 NETFLIX.COM CA  $15.49", months: 4)),
+                         charges: monthly(15.49, "NETFLIX.COM CA  $15.49", months: 4)),
             Subscription(name: "Spotify", price: 11.99, billingCycle: .monthly, renewalDate: .now.addingTimeInterval(day * 5), source: "bank statements", currencyCode: "USD",
-                         charges: monthly(11.99, "03/05 SPOTIFY USA  $11.99", months: 3)),
+                         charges: monthly(11.99, "SPOTIFY USA  $11.99", months: 3)),
             Subscription(name: "iCloud+", price: 2.99, billingCycle: .monthly, renewalDate: .now.addingTimeInterval(-day * 19), source: "bank statements", currencyCode: "USD",
-                         charges: monthly(2.99, "03/12 ICLOUD+ APPLE.COM/BILL  $2.99", months: 3)),
+                         charges: monthly(2.99, "ICLOUD+ APPLE.COM/BILL  $2.99", months: 3)),
             Subscription(name: "Disney+", price: 13.99, billingCycle: .monthly, renewalDate: .now.addingTimeInterval(day * 16), source: "bank statements", currencyCode: "USD",
-                         charges: monthly(13.99, "03/25 DISNEY PLUS  $13.99", months: 3)),
+                         charges: monthly(13.99, "DISNEY PLUS  $13.99", months: 3)),
             Subscription(name: "Notion", price: 8.00, billingCycle: .monthly, renewalDate: .now.addingTimeInterval(day * 19), source: "bank statements", currencyCode: "USD",
-                         charges: monthly(8.00, "03/28 NOTION LABS  $8.00", months: 3)),
+                         charges: monthly(8.00, "NOTION LABS  $8.00", months: 3)),
             Subscription(name: "Hulu", price: 17.99, billingCycle: .monthly, renewalDate: .now.addingTimeInterval(-day * 30), source: "bank statements", currencyCode: "USD",
-                         charges: monthly(17.99, "03/08 HULU 877-8244808  $17.99", months: 2),
+                         charges: monthly(17.99, "HULU 877-8244808  $17.99", months: 2),
                          cancelledAt: .now.addingTimeInterval(-day * 34)),
         ]
         samples.forEach { context.insert($0) }
