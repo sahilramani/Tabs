@@ -43,6 +43,8 @@ final class ScreenTests: XCTestCase {
     private var maxPages = 1
     /// Layout faults found on the way, reported together at the end.
     private var faults: [String] = []
+    private var screen = XCUIScreen.main
+    private var posture = ""
 
     override func setUp() async throws {
         continueAfterFailure = false
@@ -56,9 +58,24 @@ final class ScreenTests: XCTestCase {
     func testAccessibilitySize() { walkEveryScreen(.accessibility, .light) }
     func testLargestSize() { walkEveryScreen(.largest, .dark) }
 
+    #if compiler(>=6.4)
+    func testUnfolded() throws {
+        guard let hinge = XCUIDevice.shared.hinge else { throw XCTSkip("Only iPhone Duo unfolds") }
+        hinge.angle = .pi
+        defer { hinge.angle = 0 }
+        // Both displays are listed, and the one that is off captures black.
+        screen = XCUIScreen.screens.max {
+            $0.screenshot().image.size.height < $1.screenshot().image.size.height
+        } ?? .main
+        posture = "unfolded-"
+        walkEveryScreen(.standard, .light)
+        walkEveryScreen(.largest, .dark)
+    }
+    #endif
+
     private func walkEveryScreen(_ size: TextSize, _ appearance: XCUIDevice.Appearance) {
         XCUIDevice.shared.appearance = appearance
-        walk = "\(size)-\(appearance == .dark ? "dark" : "light")"
+        walk = "\(posture)\(size)-\(appearance == .dark ? "dark" : "light")"
         maxPages = size.pages
 
         launch(size)
@@ -205,7 +222,7 @@ final class ScreenTests: XCTestCase {
             if page > 1 { app.swipeUp() }
             // Let the push, sheet or scroll animation finish.
             Thread.sleep(forTimeInterval: 1)
-            let shot = XCUIScreen.main.screenshot()
+            let shot = screen.screenshot()
             let data = shot.pngRepresentation
             if data == previous { break }
             previous = data

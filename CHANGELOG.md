@@ -15,9 +15,15 @@ heuristics may still change between releases.
 - `scripts/make-icon-layers.py` splits the icon artwork into the four layers
   Icon Composer needs for a layered iOS 26+ app icon, asserting every shape in
   the source SVG lands in exactly one layer.
+- `make screens` opens every screen at four text sizes, in light and dark, and
+  saves screenshots. The *iOS versions* workflow does the same, along with the
+  unit tests, on iOS 17.5 through 27.3 and on iPhone Duo.
 
 ### Changed
-- CI builds and tests against the iOS 27 SDK (Xcode 27) as well as Xcode 26.
+- CI builds and tests against the iOS 27 SDK (Xcode 27) as well as Xcode 26,
+  on the newest iOS each has instead of the first simulator listed.
+- Rows on the home screen fade out under the add button, which used to sit on
+  top of whichever price was there.
 - The site points at the open TestFlight beta instead of an App Store release
   that has not shipped, and no longer advertises iPad support.
 
@@ -39,11 +45,14 @@ heuristics may still change between releases.
 - iPhone Duo: the review screen's chips wrap instead of running off the card
   when folded, the import sheet's captions wrap, and the home list keeps to a
   readable width when unfolded.
-- The home and detail screens survive accessibility text sizes. The
-  subscription name hyphenated mid-word, the price clipped to "$1 5.4", and
-  the ALPHA badge truncated to "ALP..."; the spend figure, subscription name,
-  and statement-evidence lines now scale with the user's text size, and rows
-  stack vertically once past the accessibility threshold.
+- Every screen survives accessibility text sizes. Names were cut down to a
+  letter, prices clipped, buttons truncated, and the ALPHA badge read "ALP...".
+  Text now scales with the user's setting throughout, a name wraps in full
+  while it is being edited too, and a value moves below its label once the two
+  no longer fit on one line. Messages that outgrow the screen scroll, and a
+  scan can still be cancelled.
+- VoiceOver reads out the Cancel button during a scan. It was merged into the
+  scan's status, which never mentioned it.
 - A merchant seen only once no longer arrives pre-selected as a monthly
   subscription. A single sighting leaves no gap to measure a cycle from, so the
   draft is badged "Seen once — check the cycle" and left deselected rather than
