@@ -39,18 +39,13 @@ struct ContentView: View {
     @State private var isShowingImportSheet = false
     @State private var pendingImportAction: ImportAction?
     @State private var isShowingPhotoPicker = false
-    @State private var photoItem: PhotosPickerItem?
+    @State private var photoItems: [PhotosPickerItem] = []
     @State private var isShowingPDFPicker = false
     @State private var isShowingFolderPicker = false
     @State private var isScanning = false
     @State private var scanStatusText = ""
-    private static let scanSteps = [
-        "Opening your statement",
-        "Reading text on-device",
-        "Matching recurring charges",
-        "Almost done"
-    ]
-    @State private var scanStep = 0
+    /// How many of the picked documents have been read.
+    @State private var scanProgress: (done: Int, total: Int) = (0, 1)
     /// The in-flight scan, held so the overlay's Cancel button can stop it.
     @State private var scanTask: Task<Void, Never>?
 
@@ -67,6 +62,8 @@ struct ContentView: View {
     // Review sheet state. Held as a single identifiable value so the sheet has
     // a stable identity (avoids re-presentation loops from recomputed IDs).
     @State private var reviewItem: DraftsBox?
+    /// Set when the review found nothing and the user wants to add it by hand.
+    @State private var isPendingManualEntry = false
 
     /// The screens open on top of this one.
     @State private var path: [Route] = []
@@ -134,8 +131,9 @@ struct ContentView: View {
                 if isScanning { scanningOverlay }
             }
             .readableColumn(title: "Tabs", titleMode: .large)
+            // The empty message has a button of its own.
             .overlay(alignment: .bottom) {
-                if hasAddButton { addButtonBar }
+                if !subscriptions.isEmpty { addButtonBar }
             }
             .navigationDestination(for: Route.self) { screen(for: $0) }
             // Folders and PDFs can also be dragged in from Finder (Catalyst)
@@ -219,17 +217,18 @@ struct ContentView: View {
             .onChange(of: scenePhase) { _, newPhase in
                 if newPhase == .active { refreshRenewals() }
             }
-            // Image path: PhotosPicker binds a selected item; we load its data
-            // and hand it to Vision.
+            // Image path: PhotosPicker binds the selected items; we load their
+            // data and hand it to Vision. Several, because one screen of a bank
+            // app rarely shows a charge twice.
             .photosPicker(
                 isPresented: $isShowingPhotoPicker,
-                selection: $photoItem,
+                selection: $photoItems,
                 matching: .images,
                 photoLibrary: .shared()
             )
-            .onChange(of: photoItem) { _, newItem in
-                guard let newItem else { return }
-                handlePickedPhoto(newItem)
+            .onChange(of: photoItems) { _, newItems in
+                guard !newItems.isEmpty else { return }
+                handlePickedPhotos(newItems)
             }
             // PDF path — just PDFs; the folder path presents its own picker so
             // each import-sheet entry does one obvious thing.
@@ -257,12 +256,13 @@ struct ContentView: View {
                 .ignoresSafeArea()
             }
             // Review path: presented once drafts exist.
-            .sheet(item: $reviewItem) { box in
+            .sheet(item: $reviewItem, onDismiss: performPendingManualEntry) { box in
                 ScanReviewView(
                     drafts: box.drafts,
                     sourceLabel: box.source,
                     statementCount: box.statementCount,
-                    sourceNoun: box.sourceNoun
+                    sourceNoun: box.sourceNoun,
+                    onAddManually: { isPendingManualEntry = true }
                 )
             }
             .alert(
@@ -313,12 +313,6 @@ struct ContentView: View {
 
     // MARK: - Floating add button
 
-    /// The empty message has a button of its own, and at accessibility text
-    /// sizes this one would cover the message.
-    private var hasAddButton: Bool {
-        !(subscriptions.isEmpty && dynamicTypeSize.isAccessibilitySize)
-    }
-
     /// What the add button takes up at the bottom of the screen. What scrolls
     /// there keeps as much free at its end.
     private static let addButtonBarHeight: CGFloat = 104
@@ -330,7 +324,7 @@ struct ContentView: View {
     /// An overlay, because a `safeAreaInset` (iOS 18) and a `safeAreaBar`
     /// (iOS 26) keep the touches beside the button from the rows there.
     private var addButtonBar: some View {
-        let background = Color(uiColor: subscriptions.isEmpty ? .systemBackground : .systemGroupedBackground)
+        let background = Color(uiColor: .systemGroupedBackground)
         // The import sheet is glass, so the button would show through.
         let isHidden = isScanning || isShowingImportSheet
         return ZStack(alignment: .bottomTrailing) {
@@ -368,7 +362,7 @@ struct ContentView: View {
         if subscriptions.isEmpty {
             ScrollsWhenTall {
                 ContentUnavailableView {
-                    Label("No subscriptions yet", systemImage: "creditcard.trianglebadge.exclamationmark")
+                    Label("No subscriptions yet", systemImage: "creditcard")
                 } description: {
                     Text("Scan a screenshot or import a PDF bank statement to find subscriptions — all processed privately on your device.")
                 } actions: {
@@ -395,7 +389,6 @@ struct ContentView: View {
                         width - 2 * Theme.Space.xxxl
                     }
                 }
-                .padding(.bottom, hasAddButton ? Self.addButtonBarHeight : 0)
             }
         } else {
             List {
@@ -618,6 +611,13 @@ struct ContentView: View {
         }
     }
 
+    /// Runs after a review that found nothing is gone.
+    private func performPendingManualEntry() {
+        guard isPendingManualEntry else { return }
+        isPendingManualEntry = false
+        isShowingAddSheet = true
+    }
+
     /// Runs after the sample sheet is gone, matching how the pickers are
     /// presented — importing mid-dismissal drops the scanning overlay.
     private func performPendingSampleImport() {
@@ -644,15 +644,6 @@ struct ContentView: View {
             }
         }
         .transition(.opacity)
-        // Cycle the step caption while scanning.
-        .task(id: isScanning) {
-            guard isScanning else { return }
-            scanStep = 0
-            while !Task.isCancelled && isScanning {
-                try? await Task.sleep(for: .seconds(1.1))
-                scanStep = (scanStep + 1) % Self.scanSteps.count
-            }
-        }
     }
 
     private var scanningCard: some View {
@@ -668,34 +659,23 @@ struct ContentView: View {
                     .foregroundStyle(Theme.label)
                     .multilineTextAlignment(.center)
 
-                // The largest text needs the room for the Cancel button.
-                if !isLarge {
-                    // Thin indeterminate accent track.
-                    ProgressView()
-                        .progressViewStyle(.linear)
-                        .tint(Theme.accent)
-                        .frame(height: 4)
-
-                    // Rotating, reassuring step caption. Every step takes its
-                    // space, so the card keeps its height, and one fades out
-                    // before the next fades in.
-                    ZStack {
-                        ForEach(Self.scanSteps.indices, id: \.self) { step in
-                            let isCurrent = step == scanStep
-                            Text(Self.scanSteps[step])
-                                .opacity(isCurrent ? 1 : 0)
-                                .animation(.easeInOut(duration: 0.15).delay(isCurrent ? 0.15 : 0), value: scanStep)
-                        }
+                if let scanCount {
+                    VStack(spacing: Theme.Space.s) {
+                        ProgressView(value: Double(scanProgress.done), total: Double(scanProgress.total))
+                            .tint(Theme.accent)
+                        Text(scanCount)
+                            .font(.caption2)
+                            .monospacedDigit()
+                            .foregroundStyle(Theme.secondary)
                     }
-                    .font(.caption2)
-                    .foregroundStyle(Theme.secondary)
-                    .multilineTextAlignment(.center)
-
-                    scanningPromise
                 }
+
+                // The largest text needs the room for the Cancel button.
+                if !isLarge { scanningPromise }
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Scanning statement on device")
+            .accessibilityValue(scanCount ?? "")
             .accessibilityAddTraits(.updatesFrequently)
 
             Button("Cancel") { scanTask?.cancel() }
@@ -717,6 +697,12 @@ struct ContentView: View {
         // Soft enough to read as elevation in light mode, not a blot.
         .shadow(color: .black.opacity(0.3), radius: 24, y: 6)
         .padding(.horizontal, Theme.Space.xl)
+    }
+
+    /// "2 of 5" while reading several documents.
+    private var scanCount: String? {
+        let (done, total) = scanProgress
+        return total > 1 ? "\(min(done + 1, total)) of \(total)" : nil
     }
 
     private var scanningPromise: some View {
@@ -743,22 +729,21 @@ struct ContentView: View {
         }
     }
 
-    private func handlePickedPhoto(_ item: PhotosPickerItem) {
-        runScan(source: "screenshot") {
-            guard let data = try await item.loadTransferable(type: Data.self) else {
-                throw StatementScanError.invalidImage
+    private func handlePickedPhotos(_ items: [PhotosPickerItem]) {
+        runScan(source: items.count == 1 ? "screenshot" : "screenshots") { onProgress in
+            try await scanner.scanImages(items, onProgress: onProgress) {
+                try await $0.loadTransferable(type: Data.self)
             }
-            return try await scanner.scanImage(data: data)
         } cleanup: {
-            photoItem = nil
+            photoItems = []
         }
     }
 
     private func handlePickedPDFs(_ urls: [URL]) {
         // The selection may include folders, so a count of picked items is
         // misleading — use a generic label that reads well for one or many.
-        runScan(source: "bank statements") {
-            try await scanner.scanPDFs(at: urls)
+        runScan(source: "bank statements") { onProgress in
+            try await scanner.scanPDFs(at: urls, onProgress: onProgress)
         }
     }
 
@@ -766,11 +751,12 @@ struct ContentView: View {
     /// thread, then either presents the review sheet or surfaces an error.
     private func runScan(
         source: String,
-        work: @escaping () async throws -> ScanBatch,
+        work: @escaping (@escaping ScanProgress) async throws -> ScanBatch,
         cleanup: (() -> Void)? = nil
     ) {
         withAnimation { isScanning = true }
         scanStatusText = "Reading your \(source) privately…"
+        scanProgress = (0, 1)
 
         scanTask = Task {
             defer {
@@ -779,7 +765,7 @@ struct ContentView: View {
                 cleanup?()
             }
             do {
-                let batch = try await work()
+                let batch = try await work { scanProgress = ($0, $1) }
                 // The user may have tapped Cancel while extraction ran; don't
                 // pop the review sheet for an abandoned scan.
                 guard !Task.isCancelled else { return }
@@ -828,6 +814,7 @@ struct ContentView: View {
         let arguments = CommandLine.arguments
         if arguments.contains("--seed-scanning") {
             scanStatusText = "Reading your bank statements privately…"
+            scanProgress = (1, 4)
             isScanning = true
         }
         let isNothingFound = arguments.contains("--seed-nothing-found")

@@ -11,21 +11,17 @@
 import SwiftUI
 
 enum AppInfo {
-    /// Marketing version, e.g. "0.1.0" (CFBundleShortVersionString).
+    /// Version and build the way TestFlight shows them, e.g. "0.3.1 (4)".
     static var version: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "—"
+        let info = Bundle.main.infoDictionary
+        guard let version = info?["CFBundleShortVersionString"] as? String,
+              let build = info?["CFBundleVersion"] as? String else { return "—" }
+        return "\(version) (\(build))"
     }
 
     /// Pre-release stage. While Tabs is pre-1.0 it ships as an alpha; flip this
     /// to `nil` (or update it) as the app matures toward a stable release.
     static let stage: String? = "alpha"
-
-    /// Compact version label for footers, e.g. "v0.1.0 · alpha".
-    static var displayVersion: String {
-        let base = "v\(version)"
-        guard let stage else { return base }
-        return "\(base) · \(stage)"
-    }
 }
 
 /// A small pill that marks the app as a pre-release build. Hidden once

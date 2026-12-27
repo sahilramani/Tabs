@@ -3,11 +3,10 @@
 //  Tabs
 //
 //  About screen: what the app is, the version/build it's running, and its
-//  privacy stance. Reachable from the home screen's info button and version
-//  footer.
+//  privacy stance. Reachable from the home screen's info button.
 //
-//  PRIVACY: static content only. The one outbound link opens the developer's
-//  website in the browser when the user taps it.
+//  PRIVACY: static content only. The outbound links open the developer's
+//  website in the browser when the user taps them.
 //
 
 import SwiftUI
@@ -15,6 +14,7 @@ import SwiftUI
 struct AboutView: View {
     @Environment(\.dismiss) private var dismiss
 
+    private let policyURL = URL(string: "https://www.sahilramani.com/Tabs/privacy.html")!
     private let developerURL = URL(string: "https://www.sahilramani.com")!
 
     var body: some View {
@@ -37,7 +37,14 @@ struct AboutView: View {
 
     private var header: some View {
         VStack(spacing: Theme.Space.s) {
-            BrandAvatar(name: "Tabs", size: 72)
+            // The app icon itself can't be shown, so this is a copy.
+            Image("AboutIcon")
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .strokeBorder(Theme.separator, lineWidth: 1)
+                }
+                .accessibilityHidden(true)
 
             HStack(spacing: Theme.Space.s) {
                 Text("Tabs")
@@ -50,10 +57,6 @@ struct AboutView: View {
                 .font(.tabsSubhead)
                 .foregroundStyle(Theme.secondary)
                 .multilineTextAlignment(.center)
-
-            Text(AppInfo.displayVersion)
-                .font(.tabsCaption)
-                .foregroundStyle(Theme.secondary)
         }
         .frame(maxWidth: .infinity)
         .padding(.top, Theme.Space.l)
@@ -67,7 +70,7 @@ struct AboutView: View {
 
             privacyRow("Statements are scanned and stored entirely on this device.")
             privacyRow("No networking layer, no analytics, no tracking.")
-            privacyRow("No iCloud sync — your data never leaves your phone.")
+            privacyRow("No iCloud sync. Only your own iPhone backups include your list.")
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(Theme.Space.l)
@@ -100,27 +103,9 @@ struct AboutView: View {
             divider
             infoRow("License", "MIT")
             divider
-            Link(destination: developerURL) {
-                FittingRow {
-                    Text("Developer")
-                        .foregroundStyle(Theme.label)
-                } value: {
-                    HStack {
-                        // A domain has nowhere to wrap, so it scales instead.
-                        Text("sahilramani.com")
-                            .foregroundStyle(Theme.accent)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.5)
-                        Image(systemName: "arrow.up.right")
-                            .font(.caption2)
-                            .foregroundStyle(Theme.tertiary)
-                            .accessibilityHidden(true)
-                    }
-                }
-                .font(.tabsSubhead)
-                .padding(.vertical, Theme.Space.m)
-            }
-            .ignoresDrags()
+            linkRow("Privacy policy", to: policyURL)
+            divider
+            linkRow("Developer", "sahilramani.com", to: developerURL)
         }
         .padding(.horizontal, Theme.Space.l)
         .background(
@@ -137,6 +122,31 @@ struct AboutView: View {
         }
         .font(.tabsSubhead)
         .padding(.vertical, Theme.Space.m)
+    }
+
+    private func linkRow(_ label: String, _ value: String? = nil, to url: URL) -> some View {
+        Link(destination: url) {
+            FittingRow {
+                Text(label).foregroundStyle(Theme.label)
+            } value: {
+                HStack {
+                    if let value {
+                        // A domain has nowhere to wrap, so it scales instead.
+                        Text(value)
+                            .foregroundStyle(Theme.accent)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.5)
+                    }
+                    Image(systemName: "arrow.up.right")
+                        .font(.caption2)
+                        .foregroundStyle(Theme.tertiary)
+                        .accessibilityHidden(true)
+                }
+            }
+            .font(.tabsSubhead)
+            .padding(.vertical, Theme.Space.m)
+        }
+        .ignoresDrags()
     }
 
     private var divider: some View {

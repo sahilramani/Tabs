@@ -124,13 +124,13 @@ final class ScreenTests: XCTestCase {
         XCTAssertEqual(lineHeight > 30, size.isAccessibilitySize, "The simulator ignored the text size for \(walk)")
         closeButton.tap()
 
-        app.buttons["Add subscriptions"].tap()
+        addSubscriptions.tap()
         capture("import")
         scrollUp(to: element("Add manually")).tap()
         capture("add")
         app.buttons["Cancel"].firstMatch.tap()
 
-        app.buttons["Add subscriptions"].tap()
+        addSubscriptions.tap()
         scrollDown(to: element("Try sample statements")).tap()
         capture("samples")
         importSamples()
@@ -142,6 +142,8 @@ final class ScreenTests: XCTestCase {
         launch(size, "--seed-nothing-found")
         XCTAssertTrue(element("No subscriptions detected").waitForExistence(timeout: 10))
         capture("nothing-found")
+        scrollUp(to: app.buttons["Add Manually"]).tap()
+        XCTAssertTrue(app.buttons["Add"].waitForExistence(timeout: 10), "Nothing to add by hand at \(walk)")
 
         launch(size, "--seed-demo", "--seed-reminders-off")
         capture("reminders-off", pages: 1)
@@ -297,7 +299,7 @@ final class ScreenTests: XCTestCase {
         // Smaller rows end above the button on a tall phone.
         launch(.xxxLarge, "--seed-demo")
         let screen = app.windows.firstMatch
-        let spot = CGPoint(x: screen.frame.midX, y: app.buttons["Add subscriptions"].firstMatch.frame.midY)
+        let spot = CGPoint(x: screen.frame.midX, y: addSubscriptions.frame.midY)
         let finger = screen.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: spot.x, dy: spot.y))
         func rowThere() -> XCUIElement? {
             ["Netflix", "Spotify", "iCloud+", "Disney+", "Notion", "Hulu"].map(row)
@@ -322,7 +324,7 @@ final class ScreenTests: XCTestCase {
         continueAfterFailure = true
         walk = "pulling"
         launch(.standard)
-        app.buttons["Add subscriptions"].firstMatch.tap()
+        addSubscriptions.tap()
         let option = element("Scan a screenshot")
         pull(option, by: 120)
         XCTAssertTrue(option.isHittable, "Pulling the import sheet down picked an option")
@@ -465,10 +467,16 @@ final class ScreenTests: XCTestCase {
 
     private func row(_ name: String) -> XCUIElement { element("\(name), ") }
 
+    /// Opens the import sheet: the button in the middle of the empty screen, or
+    /// the one that floats above the list.
+    private var addSubscriptions: XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label ==[c] 'Add subscriptions'")).firstMatch
+    }
+
     /// Opens the import sheet and picks one of its options. A sheet ignores
     /// taps while it slides in.
     private func choose(_ option: String) {
-        app.buttons["Add subscriptions"].firstMatch.tap()
+        addSubscriptions.tap()
         Thread.sleep(forTimeInterval: 1)
         scrollDown(to: element(option)).tap()
     }

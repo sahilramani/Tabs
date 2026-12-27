@@ -1,0 +1,147 @@
+//
+//  ScreenshotScanTests.swift
+//  TabsTests
+//
+//  Reads pictures of made-up bank screens with Vision, the way an import does.
+//  They are in Screens, and no person or account in them exists.
+//
+
+import UIKit
+import XCTest
+@testable import Tabs
+
+@MainActor
+final class ScreenshotScanTests: XCTestCase {
+
+    private let scanner = LocalStatementScannerService()
+    private var progress: [String] = []
+
+    private func picture(_ name: String) throws -> Data {
+        try Data(contentsOf: XCTUnwrap(Bundle(for: Self.self).url(forResource: name, withExtension: nil), name))
+    }
+
+    /// "12/18 netflix 15.49" for each charge in a picture, from the top.
+    /// Without the year, because most of the pictures don't show one.
+    private func charges(in name: String) async throws -> [String] {
+        try await scanner.charges(in: picture(name)).compactMap { line in
+            // A credit isn't a charge.
+            guard let amount = RecurringChargeDetector.chargeAmount(in: line.text, min: 0, max: 10_000) else { return nil }
+            let merchant = RecurringChargeDetector().merchantName(in: line.text) ?? "nobody"
+            return "\(line.date.map(day) ?? "undated") \(RecurringChargeDetector.key(for: merchant)) \(amount)"
+        }
+    }
+
+    private func day(_ date: Date) -> String {
+        let parts = Calendar.current.dateComponents([.month, .day], from: date)
+        return "\(parts.month!)/\(parts.day!)"
+    }
+
+    // MARK: - One picture
+
+    func testDaysAsHeadings() async throws {
+        let charges = try await charges(in: "days.png")
+        XCTAssertEqual(charges, [
+            "12/18 wholefoodsmarket 84.17", "12/18 netflix 15.49", "12/16 shelloil 41.9", "12/14 spotify 11.99",
+            "12/14 bluebottlecoffee 6.75", "12/12 apple 2.99", "12/12 gym 24.99",
+        ])
+    }
+
+    func testTodayYesterdayAndTheTotalOfADay() async throws {
+        let charges = try await charges(in: "today.png")
+        let today = day(.now), yesterday = day(try XCTUnwrap(Calendar.current.date(byAdding: .day, value: -1, to: .now)))
+        XCTAssertEqual(charges, [
+            "\(today) netflix 15.49", "\(today) lyftride 18.2", "\(yesterday) traderjoes 52.08",
+            "12/18 spotify 11.99", "12/18 wholefoodsmarket 75.99",
+        ])
+    }
+
+    func testDateBelowTheAmount() async throws {
+        let charges = try await charges(in: "card.png")
+        XCTAssertEqual(charges, [
+            "12/18 netflix 15.49", "12/17 traderjoes 52.08", "12/14 spotify 11.99", "12/13 hulu 18.99",
+            "12/11 ubertrip 23.4", "12/8 icloud 2.99", "12/5 adobe 59.99", "12/3 walgreens 14.22",
+            "12/2 youtubepremium 13.99",
+        ])
+    }
+
+    func testBalanceBelowTheAmount() async throws {
+        let charges = try await charges(in: "balance.png")
+        XCTAssertEqual(charges, [
+            "12/18 netflix 15.49", "12/17 traderjoe 52.08", "12/14 spotify 11.99", "12/13 hulu 18.99",
+            "12/11 ubertrip 23.4", "12/8 apple 2.99",
+        ])
+    }
+
+    /// Taken at an angle, and with a balance beside each amount.
+    func testPhotoOfATable() async throws {
+        let charges = try await charges(in: "table-photo.jpg")
+        XCTAssertEqual(charges, [
+            "12/2 youtubepremium 13.99", "12/3 walgreensoakland 14.22", "12/5 adobe 59.99", "12/8 apple 2.99",
+            "12/11 ubertriphelpuber 23.4", "12/13 hulu 18.99", "12/14 spotify 11.99", "12/17 traderjoe 52.08",
+            "12/18 netflix 15.49",
+        ])
+    }
+
+    // MARK: - A whole import
+
+    func testSeveralScreenshotsAreReadTogether() async throws {
+        let batch = try await scanner.scanImages(
+            ["card.png", "broken", "search.png"],
+            onProgress: { self.progress.append("\($0) of \($1)") },
+            load: { try $0 == "broken" ? Data("Not a picture".utf8) : self.picture($0) }
+        )
+        XCTAssertEqual(progress, ["0 of 3", "1 of 3", "2 of 3"])
+        XCTAssertEqual(batch.statementCount, 2)
+
+        // The charge of December is in both.
+        let netflix = try XCTUnwrap(batch.drafts.first { $0.name == "Netflix" })
+        XCTAssertEqual(netflix.transactions.compactMap(\.date).map(day), ["12/18", "11/18", "10/18", "9/18", "8/18", "7/18"])
+        XCTAssertEqual(netflix.price, Decimal(string: "15.49")!)
+        XCTAssertEqual(netflix.billingCycle, .monthly)
+        XCTAssertTrue(netflix.isSelected)
+
+        // Only seen once, so its cycle is a guess.
+        let hulu = try XCTUnwrap(batch.drafts.first { $0.name == "Hulu" })
+        XCTAssertTrue(hulu.cycleUnknown)
+        XCTAssertFalse(hulu.isSelected)
+
+        // Shops don't come back every month.
+        XCTAssertFalse(batch.drafts.contains { $0.name.hasPrefix("Trader") })
+    }
+
+    func testPicturesWithNothingToRead() async throws {
+        let blank = UIGraphicsImageRenderer(size: CGSize(width: 300, height: 300)).pngData { context in
+            UIColor.white.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 300, height: 300))
+        }
+        for (picture, expected) in [(Data("Not a picture".utf8), StatementScanError.invalidImage), (blank, .noTextFound)] {
+            do {
+                _ = try await scanner.scanImages([picture]) { $0 }
+                XCTFail("The scan found something")
+            } catch {
+                XCTAssertEqual(error as? StatementScanError, expected)
+            }
+        }
+    }
+
+    func testCancellingStopsTheScan() async throws {
+        let scan = Task {
+            try await scanner.scanImages(Array(repeating: "card.png", count: 50)) { try self.picture($0) }
+        }
+        try await Task.sleep(for: .milliseconds(100))
+        scan.cancel()
+        do {
+            _ = try await scan.value
+            XCTFail("The scan went on")
+        } catch {
+            XCTAssertTrue(error is CancellationError, "\(error)")
+        }
+    }
+
+    func testSampleStatements() async throws {
+        let batch = try await scanner.scanPDFs(at: SampleStatements.urls)
+        XCTAssertEqual(batch.statementCount, 4)
+        XCTAssertEqual(batch.drafts.count, 10, "\(batch.drafts.map(\.name))")
+        XCTAssertEqual(batch.drafts.first { $0.name == "Netflix" }?.transactionCount, 4)
+    }
+}

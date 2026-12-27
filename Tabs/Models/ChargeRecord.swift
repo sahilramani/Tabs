@@ -35,6 +35,14 @@ struct ChargeRecord: Codable, Hashable, Identifiable {
         self.currencyCode = currencyCode
     }
 
+    /// Whether two records are the same charge, read twice. If one has no date,
+    /// only their lines can tell.
+    func isSameCharge(as other: ChargeRecord, calendar: Calendar = .current) -> Bool {
+        guard amount == other.amount else { return false }
+        guard let date, let otherDate = other.date else { return rawLine == other.rawLine }
+        return calendar.isDate(date, inSameDayAs: otherDate)
+    }
+
     /// Currency-formatted amount in its detected currency.
     var formattedAmount: String { CurrencyFormat.string(from: amount, code: currencyCode) }
 

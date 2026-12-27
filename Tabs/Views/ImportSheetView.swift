@@ -71,14 +71,14 @@ struct ImportSheetView: View {
             option(
                 icon: "camera.viewfinder",
                 title: "Scan a screenshot",
-                subtitle: "OCR your bank app, on-device",
+                subtitle: "One or more from your bank app",
                 action: .scanScreenshot
             )
             divider
             option(
                 icon: "doc.text",
                 title: "Import a PDF statement",
-                subtitle: "Text extracted with PDFKit",
+                subtitle: "One or more from Files",
                 action: .importPDF
             )
             divider

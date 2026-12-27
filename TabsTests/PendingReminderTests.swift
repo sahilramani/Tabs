@@ -61,7 +61,7 @@ final class PendingReminderTests: XCTestCase {
         await NotificationManager.shared.refreshReminders(in: container.mainContext)
         let pending = try await requests(count: NotificationManager.occurrencesPerSubscription)
         let next = try XCTUnwrap(pending.first { $0.identifier == "\(netflix.id.uuidString).0" })
-        XCTAssertEqual(next.content.body, "Netflix renews soon ($15.49). Cancel it now if you don't need it.")
+        XCTAssertEqual(next.content.body, "Netflix renews in 3 days ($15.49). Cancel it now if you don't need it.")
         let fires = try XCTUnwrap((next.trigger as? UNCalendarNotificationTrigger)?.nextTriggerDate())
         let expected = NotificationManager.fireDate(for: renewal, daysBefore: 3)
         XCTAssertEqual(fires.timeIntervalSince(expected), 0, accuracy: 60)

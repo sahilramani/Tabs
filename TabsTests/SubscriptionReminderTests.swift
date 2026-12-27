@@ -47,6 +47,12 @@ final class SubscriptionReminderTests: XCTestCase {
         )
     }
 
+    func testRemindersArriveInTheMorning() {
+        // Not at the time of day when the subscription was entered.
+        let renewal = date(2026, 7, 19, hour: 23)
+        XCTAssertEqual(NotificationManager.fireDate(for: renewal, daysBefore: 3), date(2026, 7, 16, hour: 9))
+    }
+
     // MARK: - The plan
 
     private func subscription(
@@ -66,6 +72,15 @@ final class SubscriptionReminderTests: XCTestCase {
             days(plan.prefix(3).map(\.fireDate)),
             days([date(2026, 7, 16), date(2026, 8, 16), date(2026, 9, 16)])
         )
+    }
+
+    func testReminderSaysWhenItRenews() {
+        for (lead, when) in [(0, "today"), (1, "tomorrow"), (7, "in 7 days")] {
+            let plan = NotificationManager.plan(
+                for: [subscription(renews: date(2026, 7, 19), lead: lead)], now: date(2026, 7, 1)
+            )
+            XCTAssertTrue(plan[0].body.hasPrefix("Netflix renews \(when) ("), plan[0].body)
+        }
     }
 
     func testReminderWhoseMomentHasPassedIsSkippedNotFired() {

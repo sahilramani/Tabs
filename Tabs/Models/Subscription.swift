@@ -145,6 +145,24 @@ extension Subscription {
         )
     }
 
+    /// Takes over an approved scan draft that continues this subscription.
+    /// Charges that the newer statement doesn't list anymore stay, and a
+    /// cancelled subscription becomes active again.
+    func update(from draft: ScannedSubscriptionDraft) {
+        name = draft.name
+        price = draft.price
+        billingCycle = draft.billingCycle
+        renewalDate = draft.renewalDate
+        currencyCode = draft.currencyCode ?? currencyCode
+        cancelledAt = nil
+
+        let known = charges
+        let added = draft.transactions.map(ChargeRecord.init(transaction:)).filter { charge in
+            !known.contains { $0.isSameCharge(as: charge) }
+        }
+        charges = (known + added).sorted { ($0.date ?? .distantPast) > ($1.date ?? .distantPast) }
+    }
+
     /// Moves the record to the trash. The cancelled flag is left untouched so
     /// restoring returns it to whatever state it was in (active or cancelled).
     func moveToTrash(now: Date = Date()) { deletedAt = now }

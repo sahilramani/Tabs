@@ -312,11 +312,11 @@ struct SubscriptionDetailView: View {
             .frame(maxWidth: .infinity)
     }
 
-    /// "Detected from your bank statements · Added Jun 10, 2026"-style footer.
+    /// "Detected from your bank statements" and "Added Jun 10, 2026".
     private var provenance: String {
         let added = "Added \(subscription.createdAt.formatted(.dateTime.month().day().year()))"
         guard let source = subscription.source else { return added }
-        return "Detected from your \(source) · \(added)"
+        return "Detected from your \(source)\n\(added)"
     }
 
     /// Move to the trash and return to the list. The record is kept and stays

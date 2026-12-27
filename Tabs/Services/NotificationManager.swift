@@ -71,11 +71,22 @@ final class NotificationManager {
     /// renewals without the app being opened.
     nonisolated static let occurrencesPerSubscription = 12
 
-    /// `daysBefore` days ahead of the renewal.
+    /// Nine in the morning, `daysBefore` days ahead of the renewal. The time of
+    /// `renewalDate` is only when the user happened to enter it.
     nonisolated static func fireDate(
         for renewalDate: Date, daysBefore: Int, calendar: Calendar = .current
     ) -> Date {
-        calendar.date(byAdding: .day, value: -daysBefore, to: renewalDate) ?? renewalDate
+        let day = calendar.date(byAdding: .day, value: -daysBefore, to: renewalDate) ?? renewalDate
+        return calendar.date(bySettingHour: 9, minute: 0, second: 0, of: day) ?? day
+    }
+
+    nonisolated private static func message(for name: String, price: String, daysBefore: Int) -> String {
+        let when = switch daysBefore {
+        case 0: "today"
+        case 1: "tomorrow"
+        default: "in \(daysBefore) days"
+        }
+        return "\(name) renews \(when) (\(price)). Cancel it now if you don't need it."
     }
 
     /// The reminders to have pending. Every subscription's next reminder comes
@@ -90,7 +101,10 @@ final class NotificationManager {
         var candidates: [(occurrence: Int, reminder: PlannedReminder)] = []
         for subscription in subscriptions where subscription.isActive {
             let base = subscription.id.uuidString
-            let body = "\(subscription.name) renews soon (\(subscription.formattedPrice)). Cancel it now if you don't need it."
+            let body = message(
+                for: subscription.name, price: subscription.formattedPrice,
+                daysBefore: subscription.reminderDaysBefore
+            )
             // Two spare: a weekly renewal with a 7-day lead can have its first
             // reminders already behind it.
             let fireDates = subscription

@@ -41,11 +41,16 @@ struct SubscriptionKeywordCatalog {
     }
 
     /// Returns the first brand whose any alias appears in `line` (case-insensitive),
-    /// or `nil` if the line mentions no known merchant.
+    /// or `nil` if the line mentions no known merchant. An alias has to start a
+    /// word: "PAWS PET CARE" isn't AWS.
     func matchedBrand(in line: String) -> BrandRule? {
         let haystack = line.lowercased()
         return rules.first { rule in
-            rule.aliases.contains { haystack.contains($0) }
+            rule.aliases.contains { alias in
+                haystack.contains(alias) && haystack.ranges(of: alias).contains {
+                    haystack[..<$0.lowerBound].last?.isLetter != true
+                }
+            }
         }
     }
 
@@ -144,6 +149,7 @@ struct SubscriptionKeywordCatalog {
 
         // Music & audio
         BrandRule("Spotify"),
+        BrandRule("iCloud+", aliases: ["icloud"]),
         BrandRule("Apple", aliases: ["apple.com/bill", "apple music", "itunes", "apple services"]),
         BrandRule("Audible"),
         BrandRule("Tidal"),
@@ -171,6 +177,7 @@ struct SubscriptionKeywordCatalog {
 
         // News
         BrandRule("New York Times", aliases: ["new york times", "nytimes"]),
+        BrandRule("USA Today", aliases: ["usa today", "usatoday"]),
         BrandRule("Wall Street Journal", aliases: ["wall street journal", "wsj"]),
 
         // Streaming & cable
