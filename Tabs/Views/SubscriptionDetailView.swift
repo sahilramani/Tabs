@@ -215,7 +215,8 @@ struct SubscriptionDetailView: View {
                 ValueRow(label: "Reminder", value: Self.reminderLabel(subscription.reminderDaysBefore), hasChevron: true)
             }
         } footer: {
-            if subscription.billingCycle != .monthly {
+            // The line below the name has it for a yearly plan.
+            if subscription.billingCycle != .monthly, subscription.billingCycle != .yearly {
                 Text("≈ \(CurrencyFormat.string(from: subscription.monthlyEquivalentPrice, code: subscription.currencyCode)) / mo")
             }
         }

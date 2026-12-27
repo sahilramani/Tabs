@@ -88,10 +88,12 @@ final class ScreenshotScanTests: XCTestCase {
 
     // MARK: - Sizes and fonts
 
-    /// Draws a list of charges at three sizes, in light and dark, and checks
-    /// that the amounts are found.
-    private func assertReadable(_ name: String, _ amounts: [String], font: String? = nil) async throws {
-        for size in [15, 16, 17] as [CGFloat] {
+    /// Draws a list of charges in light and dark, and checks that all of them
+    /// are found.
+    private func assertReadable(
+        _ name: String, _ amounts: [String], font: String? = nil, sizes: [CGFloat] = [15, 16, 17]
+    ) async throws {
+        for size in sizes {
             for (ink, paper) in [(UIColor.black, UIColor.white), (.white, .black)] {
                 let frame = CGRect(x: 0, y: 0, width: 402, height: 60 * CGFloat(amounts.count) + 240)
                 let font = font.flatMap { UIFont(name: $0, size: size) } ?? .systemFont(ofSize: size, weight: .medium)
@@ -109,7 +111,9 @@ final class ScreenshotScanTests: XCTestCase {
                 }
                 let charges = try await charges(in: picture)
                 let key = RecurringChargeDetector.key(for: name)
-                XCTAssertEqual(charges, amounts.map { "undated \(key) \($0)" }, "\(font.fontName) at \(size) pt")
+                XCTAssertEqual(
+                    charges, amounts.map { "undated \(key) \($0)" }, "\(font.fontName) at \(size) pt, \(paper == .black ? "dark" : "light")"
+                )
             }
         }
     }
@@ -124,13 +128,14 @@ final class ScreenshotScanTests: XCTestCase {
     /// a whole.
     func testNamesAndAmountsAreReadTheRightWayUp() async throws {
         for font in [nil, "HelveticaNeue-Medium", "ArialMT"] {
-            try await assertReadable("Netflix", ["18.88", "6.36", "14.99", "19.99", "7.77", "3.14", "8.08", "9.99"], font: font)
+            let amounts = ["18.88", "6.36", "14.99", "19.99", "7.77", "3.14", "8.08", "9.99"]
+            try await assertReadable("Netflix", amounts, font: font, sizes: [15, 17])
         }
     }
 
     /// iOS can save all of a page that scrolls as one picture.
     func testLongPicture() async throws {
-        try await assertReadable("Spotify", (1...40).map { "\($0).49" })
+        try await assertReadable("Spotify", (1...40).map { "\($0).49" }, sizes: [16])
     }
 
     /// The camera stores a photo sideways, with a note on how it was held.

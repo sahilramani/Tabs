@@ -40,7 +40,7 @@ final class PicturePartsTests: XCTestCase {
             XCTAssertEqual(frames.first?.minY, 0)
             XCTAssertEqual(try XCTUnwrap(frames.last).maxY, 1, accuracy: 0.000001)
             for (above, below) in zip(frames, frames.dropFirst()) {
-                XCTAssertGreaterThan((above.maxY - below.minY) * aspect, 0.2499, "At \(aspect)")
+                XCTAssertGreaterThan((above.maxY - below.minY) * aspect, 0.4999, "At \(aspect)")
             }
         }
     }
@@ -59,15 +59,37 @@ final class PicturePartsTests: XCTestCase {
         }
     }
 
-    /// Vision can read a merchant and an amount as one text in one part and as
-    /// two in the next.
-    func testALineThatWasReadInTwoWays() {
+    /// The line in the middle of a picture with two parts, read once by each.
+    private func joined(_ first: [PositionedText], _ second: [PositionedText]) -> [String] {
         let parts = PictureParts(aspect: 1.5)
-        let texts = parts.frames.enumerated().map { index, frame in
-            let line = [text("Netflix", y: 0.5), text("$15.49", x: 0.8, y: 0.5)]
-            return read(index == 0 ? line : [text("Netflix $15.49", x: 0.5, y: 0.5, width: 0.8)], in: frame)
+        XCTAssertEqual(parts.frames.count, 2)
+        let texts = zip([first, second], parts.frames).map { read($0, in: $1) }
+        return parts.joined(texts).sorted { $0.x < $1.x }.map(\.text)
+    }
+
+    /// Vision can read a merchant and an amount as one text in one part and as
+    /// two in the other.
+    func testALineThatWasReadInTwoWays() {
+        let apart = [text("Netflix", y: 0.5), text("$15.49", x: 0.8, y: 0.5)]
+        let together = [text("Netflix $15.49", x: 0.5, y: 0.5, width: 0.8)]
+        XCTAssertEqual(joined(apart, together), ["Netflix", "$15.49"])
+        XCTAssertEqual(joined(together, apart), ["Netflix $15.49"])
+    }
+
+    func testTheBetterReadingOfAnAmountStays() {
+        for misread in ["511.49", ":11.4¢", "14 49"] {
+            let bad = [text("Hulu", y: 0.5), text(misread, x: 0.8, y: 0.5)]
+            let good = [text("Hulu", y: 0.5), text("$11.49", x: 0.8, y: 0.5)]
+            XCTAssertEqual(joined(bad, good), ["Hulu", "$11.49"])
+            XCTAssertEqual(joined(good, bad), ["Hulu", "$11.49"])
         }
-        XCTAssertEqual(parts.joined(texts).map(\.text), ["Netflix", "$15.49"])
+    }
+
+    /// One part misses it, or takes it for upside down.
+    func testALineThatOnlyOnePartFound() {
+        let line = [text("Netflix", y: 0.5), text("$15.49", x: 0.8, y: 0.5)]
+        XCTAssertEqual(joined([], line), ["Netflix", "$15.49"])
+        XCTAssertEqual(joined(line, [line[1]]), ["Netflix", "$15.49"])
     }
 
     /// In a photo taken at an angle, the end of one line is as high as the
