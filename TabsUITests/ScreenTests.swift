@@ -190,6 +190,34 @@ final class ScreenTests: XCTestCase {
         capture("home", pages: 2)
     }
 
+    /// Import tapped while the sample sheet is still sliding in. It has to
+    /// lead to the review, however little time the two sheets had.
+    func testHurriedImport() {
+        walk = "hurried"
+        let importAll = app.buttons["Import all 4 statements"]
+        let review = app.navigationBars["Review"]
+        for attempt in 1...5 {
+            launch(.standard)
+            app.buttons["Add subscriptions"].firstMatch.tap()
+            element("Try sample statements").tap()
+            // `waitForExistence` only looks once a second.
+            let deadline = Date.now + 10
+            while !importAll.exists, Date.now < deadline {}
+            let frame = importAll.frame
+            importAll.tap()
+            if review.waitForExistence(timeout: 20) { continue }
+
+            print("HURRIED \(attempt): tapped at \(frame). On screen: \(app.debugDescription)")
+            var fault = "Attempt \(attempt) ended without a review"
+            if importAll.exists, importAll.isHittable {
+                importAll.tap()
+                fault += ", and a second tap \(review.waitForExistence(timeout: 20) ? "worked" : "did nothing")"
+            }
+            faults.append(fault)
+        }
+        XCTAssertEqual(faults, [])
+    }
+
     /// The only test on the real store: what was there stays there.
     func testListSurvivesARelaunch() {
         app.launchArguments = ["--seed-demo"]
