@@ -173,9 +173,7 @@ final class ScreenTests: XCTestCase {
         let save = app.buttons.matching(NSPredicate(format: "label MATCHES 'Save [0-9]+ subscriptions'")).firstMatch
         let count = save.label.filter(\.isNumber)
         save.tap()
-        // The system asks once per install.
-        let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow"]
-        if allow.waitForExistence(timeout: 5) { allow.tap() }
+        allowNotifications()
         XCTAssertTrue(
             element("across \(count) active subscriptions").waitForExistence(timeout: 10),
             "Home doesn't show the \(count) saved subscriptions"
@@ -183,19 +181,65 @@ final class ScreenTests: XCTestCase {
         capture("home", pages: 2)
     }
 
+    /// A subscription typed in by hand ends up on the list.
+    ///
+    /// The name makes it run after the test above, which answers the question
+    /// about notifications. On iOS 17, the library Xcode 26 puts in a tested
+    /// app crashes once an alert closes after something was typed.
+    func testManualEntry() {
+        walk = "manual"
+        launch(.standard)
+        app.buttons["Add subscriptions"].firstMatch.tap()
+        element("Add manually").tap()
+
+        let add = app.buttons["Add"].firstMatch
+        XCTAssertTrue(add.waitForExistence(timeout: 10), "Nowhere to add a subscription by hand")
+        XCTAssertFalse(add.isEnabled, "Add works without a name and a price")
+        for (index, text) in ["Gym", "25"].enumerated() {
+            let field = textFields.element(boundBy: index)
+            field.tap()
+            field.typeText(text)
+        }
+        XCTAssertTrue(add.isEnabled, "Add doesn't work with a name and a price")
+        add.tap()
+        allowNotifications()
+        XCTAssertTrue(element("Gym, ", "$25.00").waitForExistence(timeout: 10), "The list doesn't show the new subscription")
+    }
+
+    /// What is changed on the detail screen shows there and on the list.
+    func testMakingChanges() {
+        walk = "changes"
+        launch(.standard, "--seed-demo")
+        row("Netflix").tap()
+        for (label, choice) in [("Billing cycle", "Yearly"), ("Reminder", "1 day before")] {
+            scrollDown(to: element(label)).tap()
+            app.buttons[choice].firstMatch.tap()
+            XCTAssertTrue(element(label, choice).waitForExistence(timeout: 5), "\(label) didn't change")
+        }
+
+        var name = "Netflix", price = "$15.49"
+        // Alerts to type in, which would crash on iOS 17, as above.
+        if #available(iOS 18.0, *) {
+            app.buttons["Edit"].tap()
+            save("Cinema")
+            element("Price, ").tap()
+            save("20")
+            (name, price) = ("Cinema", "$20.00")
+        }
+        XCTAssertTrue(element("Price", price).waitForExistence(timeout: 5), "The price didn't change")
+        capture("detail", pages: 1)
+        goBack()
+        XCTAssertTrue(element("\(name), ", price, "/yr").waitForExistence(timeout: 10), "The list doesn't show the changes")
+    }
+
     /// Return ends editing. It must not split the name or change it.
     ///
-    /// Not part of the test above: on iOS 17, the library Xcode 26 puts in a
-    /// tested app crashes once an alert closes after something was typed.
+    /// Not part of the import, because no alert may close after it.
     func testReturnEndsEditing() {
         walk = "editing"
         launch(.standard, "--seed-review")
-        // The first name on screen. A field that wraps can be a text view, and
-        // the price fields are labeled.
-        let name = app.descendants(matching: .any).matching(NSPredicate(
-            format: "(elementType == %d OR elementType == %d) AND NOT (label BEGINSWITH 'Price')",
-            XCUIElement.ElementType.textField.rawValue, XCUIElement.ElementType.textView.rawValue
-        )).firstMatch
+        // The first name on screen. The price fields are labeled.
+        let name = textFields.matching(NSPredicate(format: "NOT (label BEGINSWITH 'Price')")).firstMatch
         XCTAssertTrue(name.waitForExistence(timeout: 10), "No name field in the review")
         let before = name.value as? String
         name.tap()
@@ -320,9 +364,37 @@ final class ScreenTests: XCTestCase {
         XCTAssertTrue(app.navigationBars.firstMatch.waitForExistence(timeout: 60), "Tabs didn't launch at \(walk)")
     }
 
-    /// The first element whose label contains `text`. Rows read as one label.
-    private func element(_ text: String) -> XCUIElement {
-        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
+    /// The first element whose label contains all of `texts`. Rows read as one
+    /// label.
+    private func element(_ texts: String...) -> XCUIElement {
+        let parts = texts.map { NSPredicate(format: "label CONTAINS %@", $0) }
+        return app.descendants(matching: .any)
+            .matching(NSCompoundPredicate(andPredicateWithSubpredicates: parts)).firstMatch
+    }
+
+    /// Everything to type in. A field that wraps can be a text view.
+    private var textFields: XCUIElementQuery {
+        app.descendants(matching: .any).matching(NSPredicate(
+            format: "elementType == %d OR elementType == %d",
+            XCUIElement.ElementType.textField.rawValue, XCUIElement.ElementType.textView.rawValue
+        ))
+    }
+
+    /// The system asks once per install.
+    private func allowNotifications() {
+        let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow"]
+        if allow.waitForExistence(timeout: 5) { allow.tap() }
+    }
+
+    /// Replaces the text in the alert on screen and saves it.
+    private func save(_ text: String) {
+        let field = app.alerts.textFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5), "Nowhere to type \(text)")
+        // Behind the text, which leaves the cursor at its end.
+        field.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        let old = field.value as? String ?? ""
+        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count) + text)
+        app.alerts.buttons["Save"].tap()
     }
 
     private func row(_ name: String) -> XCUIElement { element("\(name), ") }
@@ -456,6 +528,12 @@ final class ScreenTests: XCTestCase {
             faults += items
                 .filter { $0.frame.minX < -1 || $0.frame.maxX > width + 1 }
                 .map { "\(walk) \(screen): \"\($0.label)\" runs off the side" }
+            // The renewal date: the largest text barely has the room, and from
+            // iOS 26 on a date without enough of it turns into 12/30/26.
+            faults += items
+                .filter { $0.label == "Date Picker" }
+                .filter { $0.frame.maxX > width - 20 || "\($0.value ?? "")".contains("/") }
+                .map { "\(walk) \(screen): the date \($0.value ?? "") at \($0.frame) doesn't fit" }
             if (brightness(of: shot.image) < 0.5) != isDark {
                 faults.append("\(walk) \(screen): not in \(isDark ? "dark" : "light") mode")
             }

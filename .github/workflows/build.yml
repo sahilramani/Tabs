@@ -88,6 +88,8 @@ jobs:
             -scheme TabsUITests \
             -destination "$DESTINATION" \
             -only-testing:TabsUITests/ScreenTests/testImportAndSave \
+            -only-testing:TabsUITests/ScreenTests/testManualEntry \
+            -only-testing:TabsUITests/ScreenTests/testMakingChanges \
             -only-testing:TabsUITests/ScreenTests/testReturnEndsEditing \
             -only-testing:TabsUITests/ScreenTests/testListSurvivesARelaunch \
             -collect-test-diagnostics never \
