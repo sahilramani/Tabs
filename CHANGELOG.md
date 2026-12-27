@@ -61,7 +61,7 @@ heuristics may still change between releases.
   name you gave it, and a yearly cycle that a single charge can't show. It used
   to replace all of that, and to add a renamed subscription a second time.
 - Typing a price keeps every digit. On iOS 26.5, 25 could end up as $2.00, and
-  up to iOS 18, a change to a price in a foreign currency was lost.
+  on iOS 17, a change to a price in a foreign currency was lost.
 - Statements that write dates as "Dec 18" no longer lose every merchant that
   Tabs doesn't know by name.
 - Money that comes in isn't taken for a charge, nor a date like 18.12.2026 for

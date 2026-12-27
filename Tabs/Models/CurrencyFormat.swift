@@ -29,7 +29,7 @@ enum CurrencyFormat {
     static func amount(in string: String, code: String? = nil) -> Decimal? {
         let format = Decimal.FormatStyle.Currency(code: code ?? deviceCode)
         if let amount = try? Decimal(string, format: format) { return amount }
-        // Before iOS 26, it only knows the symbol of the region's own currency.
+        // On iOS 17, it only knows the symbol of the region's own currency.
         let number = string.filter { !$0.isLetter && !$0.isCurrencySymbol && !$0.isWhitespace }
         return try? Decimal(number, format: format)
     }
