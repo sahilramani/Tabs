@@ -462,7 +462,10 @@ private struct ChipFlow: Layout {
             lineHeight = max(lineHeight, size.height)
             widest = max(widest, x - spacing)
         }
-        return (CGSize(width: widest, height: y + lineHeight), frames)
+        // Claim the whole offered width. Shrinking to the widest line gets that
+        // width back rounded, which can wrap the line again at placement and
+        // overflow the height reported here.
+        return (CGSize(width: width.isFinite ? width : widest, height: y + lineHeight), frames)
     }
 }
 
