@@ -26,8 +26,9 @@ collection and no tracking.
 ## Data retention and deletion
 
 Your data lives only in the app's local store. Deleting a subscription moves
-it to the in-app Trash; emptying the Trash removes it permanently. Deleting
-the app removes everything.
+it to the in-app Trash; emptying the Trash removes it permanently. If the
+store can't be opened, the app keeps the unreadable file on your device and
+starts a new one. Deleting the app removes everything.
 
 ## Permissions
 

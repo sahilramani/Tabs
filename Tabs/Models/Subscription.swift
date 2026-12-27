@@ -31,8 +31,8 @@ final class Subscription {
     /// When this record was created on-device.
     var createdAt: Date
 
-    /// Identifier of the pending `UNNotificationRequest`, if one was scheduled.
-    /// Kept so we can cancel/replace the reminder if the record changes.
+    /// Written by builds up to 0.3.0. Reminder identifiers now derive from
+    /// `id`; the property stays so existing stores open unchanged.
     var notificationIdentifier: String?
 
     /// Where this record came from, e.g. "Screenshot scan" or "PDF statement".
@@ -66,6 +66,11 @@ final class Subscription {
     /// per subscription so each one can have its own lead time; defaults to 3
     /// (the previous app-wide behavior) so existing stores migrate unchanged.
     var reminderDaysBefore: Int = 3
+
+    /// Day of the month this really bills on, recorded when a renewal rolls
+    /// forward. `renewalDate` alone forgets it: the 31st becomes Feb 28.
+    /// Optional so existing stores migrate cleanly.
+    var billingDay: Int?
 
     init(
         id: UUID = UUID(),
@@ -169,23 +174,43 @@ extension Subscription {
     @discardableResult
     func rollRenewalForward(now: Date = Date(), calendar: Calendar = .current) -> Bool {
         let today = calendar.startOfDay(for: now)
-        // Read the model once: the loop works on plain values.
         let anchor = renewalDate
-        let cycle = billingCycle
         guard calendar.startOfDay(for: anchor) < today else { return false }
-        // Each candidate is offset from the anchor rather than chained, so a
-        // subscription renewing on the 31st doesn't settle on the 28th after
-        // passing through February. Bounded so a corrupt far-past date can't
-        // spin forever.
+        let cycle = billingCycle
+        let day = effectiveBillingDay(calendar: calendar)
         var next = anchor
+        // Bounded so a corrupt far-past date can't spin forever.
         for cycles in 1...1000 {
-            next = cycle.renewal(cycles, after: anchor, calendar: calendar)
+            next = cycle.renewal(cycles, after: anchor, billingDay: day, calendar: calendar)
             // `!(a < b)`, not `a >= b`: Date's `>=` and `<=` are back-deployed
             // from iOS 27.2, and early 27.2 runtimes lack the symbol, so
             // calling them jumps to null.
             if !(calendar.startOfDay(for: next) < today) { break }
         }
         renewalDate = next
+        billingDay = day
         return true
+    }
+
+    /// `renewalDate` and the `count - 1` renewals after it.
+    func upcomingRenewals(count: Int, calendar: Calendar = .current) -> [Date] {
+        let day = effectiveBillingDay(calendar: calendar)
+        return (0..<max(count, 0)).map {
+            billingCycle.renewal($0, after: renewalDate, billingDay: day, calendar: calendar)
+        }
+    }
+
+    /// The day of the month to bill on. A remembered day (or the latest
+    /// charge's) only applies while `renewalDate` sits at the end of a month
+    /// too short for it; otherwise the date itself, which the user may have
+    /// edited, wins.
+    private func effectiveBillingDay(calendar: Calendar) -> Int {
+        let day = calendar.component(.day, from: renewalDate)
+        let lastCharge = charges.compactMap(\.date).max()
+        guard let remembered = billingDay ?? lastCharge.map({ calendar.component(.day, from: $0) }),
+              remembered > day,
+              day == calendar.range(of: .day, in: .month, for: renewalDate)?.count
+        else { return day }
+        return remembered
     }
 }

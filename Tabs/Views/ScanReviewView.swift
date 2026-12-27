@@ -175,7 +175,6 @@ struct ScanReviewView: View {
 
         let (updates, inserts) = Self.plan(drafts: chosen, against: existingSubscriptions)
 
-        var touched: [Subscription] = []
         // Re-importing a newer statement updates the matched live record in
         // place instead of creating a duplicate.
         for (existing, draft) in updates {
@@ -185,20 +184,16 @@ struct ScanReviewView: View {
             existing.renewalDate = draft.renewalDate
             existing.currencyCode = draft.currencyCode
             existing.charges = draft.transactions.map(ChargeRecord.init(transaction:))
-            touched.append(existing)
         }
         for draft in inserts {
             let subscription = Subscription(draft: draft, source: sourceLabel)
             modelContext.insert(subscription)
-            touched.append(subscription)
         }
 
         // Schedule/refresh local reminders off the main actor; persistence is done.
         Task {
             await NotificationManager.shared.requestAuthorization()
-            for subscription in touched {
-                await NotificationManager.shared.scheduleRenewalReminder(for: subscription)
-            }
+            await NotificationManager.shared.refreshReminders(in: modelContext)
         }
 
         dismiss()

@@ -30,10 +30,12 @@ heuristics may still change between releases.
 - Renewal reminders keep coming when Tabs isn't opened. Each subscription had
   one reminder, and the next was only scheduled when the app came to the
   foreground, so a forgotten subscription went quiet after one cycle. Tabs now
-  schedules the next three renewals and tops them up on every launch.
-- A store that can't be opened is moved aside instead of deleted. The app used
-  to remove the database and start empty; the old file now stays on the
-  device, and the schema is versioned so future model changes migrate.
+  schedules up to a year of monthly renewals, within the limit iOS puts on
+  pending notifications, and tops them up whenever it is opened.
+- Reminders resume after notification permission is turned back on. A
+  subscription saved while it was off never got one.
+- A store that can't be opened is set aside instead of deleted, and Tabs says
+  so. It used to remove the database and start empty without a word.
 - The home and detail screens survive accessibility text sizes. The
   subscription name hyphenated mid-word, the price clipped to "$1 5.4", and
   the ALPHA badge truncated to "ALP..."; the spend figure, subscription name,

@@ -30,6 +30,7 @@ struct ContentView: View {
 
     /// Re-checks past-due renewal dates when the app returns to the foreground.
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.modelContext) private var modelContext
 
     // Import flow state. The sheet picks a path; the matching picker is
     // presented from here once the sheet has dismissed.
@@ -209,13 +210,12 @@ struct ContentView: View {
                     seedLaunchScreen()
                 }
                 #endif
-                rollOverdueRenewals()
-                refreshUpcomingReminders()
+                refreshRenewals()
                 await refreshReminderPermission()
             }
             .onChange(of: scenePhase) { _, newPhase in
                 if newPhase == .active {
-                    rollOverdueRenewals()
+                    refreshRenewals()
                     Task { await refreshReminderPermission() }
                 }
             }
@@ -482,32 +482,12 @@ struct ContentView: View {
 
     // MARK: - Renewal upkeep
 
-    /// Rolls any past-due renewal date forward by its billing cycle and
-    /// reschedules that subscription's reminder, so the app stays accurate
-    /// across billing periods instead of going stale after the first cycle.
-    /// Cancelled subscriptions are left frozen at their last renewal.
-    private func rollOverdueRenewals() {
-        let moved = activeSubscriptions.filter { $0.rollRenewalForward() }
-        guard !moved.isEmpty else { return }
-        Task {
-            for subscription in moved {
-                await NotificationManager.shared.scheduleRenewalReminder(for: subscription)
-            }
-        }
-    }
-
-    /// Reschedules every active subscription's reminders once per launch.
-    /// Each launch tops the queue back up to the next few renewals, which
-    /// also refills any that iOS dropped past its 64-request cap and moves
-    /// reminders scheduled by older single-reminder builds onto the new ones.
-    private func refreshUpcomingReminders() {
-        let scheduled = activeSubscriptions.filter { $0.notificationIdentifier != nil }
-        guard !scheduled.isEmpty else { return }
-        Task {
-            for subscription in scheduled {
-                await NotificationManager.shared.scheduleRenewalReminder(for: subscription)
-            }
-        }
+    /// Rolls past-due renewal dates forward by their billing cycle, then brings
+    /// the pending reminders in line. Runs on launch and on every return to
+    /// the foreground. Cancelled subscriptions stay at their last renewal.
+    private func refreshRenewals() {
+        activeSubscriptions.forEach { $0.rollRenewalForward() }
+        Task { await NotificationManager.shared.refreshReminders(in: modelContext) }
     }
 
     // MARK: - Lifecycle actions

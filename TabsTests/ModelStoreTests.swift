@@ -2,8 +2,8 @@
 //  ModelStoreTests.swift
 //  TabsTests
 //
-//  The on-disk store: a saved list survives reopening through the versioned
-//  schema, and a store that can't be opened is moved aside instead of deleted.
+//  The on-disk store: a saved list survives reopening and upgrading
+//  from the first release, and a store that can't be opened is moved aside instead of deleted.
 //
 
 import XCTest
@@ -28,13 +28,13 @@ final class ModelStoreTests: XCTestCase {
     func testSavedSubscriptionsSurviveReopening() throws {
         let url = directory.appending(path: "tabs.store")
         do {
-            let container = TabsApp.makeContainer(at: url)
+            let container = TabsApp.openStore(at: url).container
             container.mainContext.insert(
                 Subscription(name: "Netflix", price: 15.49, billingCycle: .monthly, renewalDate: .now)
             )
             try container.mainContext.save()
         }
-        let reopened = TabsApp.makeContainer(at: url)
+        let reopened = TabsApp.openStore(at: url).container
         let names = try reopened.mainContext.fetch(FetchDescriptor<Subscription>()).map(\.name)
         XCTAssertEqual(names, ["Netflix"])
     }
@@ -44,7 +44,8 @@ final class ModelStoreTests: XCTestCase {
         let garbage = Data("not a sqlite database".utf8)
         try garbage.write(to: url)
 
-        let container = TabsApp.makeContainer(at: url)
+        let (container, issue) = TabsApp.openStore(at: url)
+        XCTAssertEqual(issue, .movedAside)
         XCTAssertEqual(try container.mainContext.fetchCount(FetchDescriptor<Subscription>()), 0)
 
         let files = try FileManager.default.contentsOfDirectory(atPath: directory.path)
@@ -52,18 +53,64 @@ final class ModelStoreTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: directory.appending(path: aside)), garbage)
     }
 
-    func testMoveAsideCarriesTheSidecars() throws {
+    func testStoreFromTheFirstReleaseOpensWithItsData() throws {
+        let url = directory.appending(path: "tabs.store")
+        do {
+            let schema = Schema([Release010.Subscription.self])
+            let container = try ModelContainer(for: schema, configurations: [
+                ModelConfiguration(schema: schema, url: url, cloudKitDatabase: .none)
+            ])
+            container.mainContext.insert(Release010.Subscription(name: "Netflix", renewalDate: .now))
+            try container.mainContext.save()
+        }
+        let (container, issue) = TabsApp.openStore(at: url)
+        XCTAssertNil(issue)
+        let saved = try container.mainContext.fetch(FetchDescriptor<Subscription>())
+        XCTAssertEqual(saved.map(\.name), ["Netflix"])
+        XCTAssertEqual(saved.first?.reminderDaysBefore, 3)
+    }
+
+    func testMoveAsideAndRestoreCarryTheSidecars() throws {
         let url = directory.appending(path: "tabs.store")
         for suffix in ["", "-wal", "-shm"] {
-            try Data(suffix.utf8).write(to: URL(fileURLWithPath: url.path + suffix))
+            try Data("old\(suffix)".utf8).write(to: URL(fileURLWithPath: url.path + suffix))
         }
-        TabsApp.moveStoreAside(at: url, now: Date(timeIntervalSince1970: 42))
+        let aside = try XCTUnwrap(TabsApp.moveStoreAside(at: url))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
 
-        let files = Set(try FileManager.default.contentsOfDirectory(atPath: directory.path))
-        XCTAssertEqual(files, [
-            "tabs.store.unreadable-42",
-            "tabs.store.unreadable-42-wal",
-            "tabs.store.unreadable-42-shm",
-        ])
+        try Data("half-made".utf8).write(to: url)
+        TabsApp.restoreStore(from: aside, to: url)
+        for suffix in ["", "-wal", "-shm"] {
+            let data = try Data(contentsOf: URL(fileURLWithPath: url.path + suffix))
+            XCTAssertEqual(data, Data("old\(suffix)".utf8))
+        }
+    }
+}
+
+/// The model as 0.1.0 shipped it, before `reminderDaysBefore`.
+private enum Release010 {
+    @Model
+    final class Subscription {
+        @Attribute(.unique) var id: UUID
+        var name: String
+        var price: Decimal
+        var billingCycleRaw: String
+        var renewalDate: Date
+        var createdAt: Date
+        var notificationIdentifier: String?
+        var source: String?
+        var currencyCode: String?
+        var charges: [ChargeRecord] = []
+        var cancelledAt: Date?
+        var deletedAt: Date?
+
+        init(name: String, renewalDate: Date) {
+            self.id = UUID()
+            self.name = name
+            self.price = 15.49
+            self.billingCycleRaw = "monthly"
+            self.renewalDate = renewalDate
+            self.createdAt = renewalDate
+        }
     }
 }
