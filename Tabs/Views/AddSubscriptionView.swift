@@ -17,6 +17,7 @@ import SwiftData
 struct AddSubscriptionView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     @State private var name = ""
     @State private var price: Decimal?
@@ -29,6 +30,14 @@ struct AddSubscriptionView: View {
 
     private var canSave: Bool {
         !trimmedName.isEmpty && (price ?? 0) > 0
+    }
+
+    /// The price field gets its own line at accessibility text sizes. One
+    /// layout either way, so changing the size mid-edit keeps the keyboard up.
+    private var priceLayout: AnyLayout {
+        dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading))
+            : AnyLayout(HStackLayout())
     }
 
     var body: some View {
@@ -44,16 +53,15 @@ struct AddSubscriptionView: View {
                 }
 
                 Section {
-                    HStack {
+                    priceLayout {
                         Text("Price")
-                        Spacer()
                         TextField(
                             CurrencyFormat.string(from: 9.99),
                             value: $price,
                             format: .currency(code: CurrencyFormat.code)
                         )
                         .keyboardType(.decimalPad)
-                        .multilineTextAlignment(.trailing)
+                        .multilineTextAlignment(dynamicTypeSize.isAccessibilitySize ? .leading : .trailing)
                     }
 
                     Picker("Billing cycle", selection: $billingCycle) {

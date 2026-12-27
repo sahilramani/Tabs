@@ -127,35 +127,56 @@ struct TrashView: View {
 private struct TrashRow: View {
     let subscription: Subscription
 
-    var body: some View {
-        HStack(spacing: 12) {
-            BrandAvatar(name: subscription.name)
+    /// Stacks at accessibility text sizes, like the rows on the home screen.
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-            VStack(alignment: .leading, spacing: 3) {
-                Text(subscription.name)
-                    .font(.tabsHeadline)
-                    .foregroundStyle(Theme.label)
-                if let deletedAt = subscription.deletedAt {
-                    HStack(spacing: Theme.Space.xs) {
-                        Image(systemName: "trash")
-                        Text("Deleted \(deletedAt.formatted(.dateTime.month().day()))")
+    var body: some View {
+        Group {
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 12) {
+                        BrandAvatar(name: subscription.name)
+                        nameAndDate
                     }
-                    .font(.tabsCaption)
-                    .foregroundStyle(Theme.tertiary)
+                    price
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            } else {
+                HStack(spacing: 12) {
+                    BrandAvatar(name: subscription.name)
+                    nameAndDate
+                    Spacer()
+                    price
                 }
             }
-
-            Spacer()
-
-            Text(subscription.formattedPrice)
-                .font(.body.weight(.semibold))
-                .monospacedDigit()
-                .foregroundStyle(Theme.secondary)
-                .strikethrough(true, color: Theme.tertiary)
         }
         .padding(.vertical, 4)
         .opacity(0.7)
         .accessibilityElement(children: .combine)
+    }
+
+    private var nameAndDate: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(subscription.name)
+                .font(.tabsHeadline)
+                .foregroundStyle(Theme.label)
+            if let deletedAt = subscription.deletedAt {
+                HStack(spacing: Theme.Space.xs) {
+                    Image(systemName: "trash")
+                    Text("Deleted \(deletedAt.formatted(.dateTime.month().day()))")
+                }
+                .font(.tabsCaption)
+                .foregroundStyle(Theme.tertiary)
+            }
+        }
+    }
+
+    private var price: some View {
+        Text(subscription.formattedPrice)
+            .font(.body.weight(.semibold))
+            .monospacedDigit()
+            .foregroundStyle(Theme.secondary)
+            .strikethrough(true, color: Theme.tertiary)
     }
 }
 

@@ -101,15 +101,20 @@ struct AboutView: View {
             infoRow("License", "MIT")
             divider
             Link(destination: developerURL) {
-                HStack {
+                FittingRow {
                     Text("Developer")
                         .foregroundStyle(Theme.label)
-                    Spacer()
-                    Text("sahilramani.com")
-                        .foregroundStyle(Theme.accent)
-                    Image(systemName: "arrow.up.right")
-                        .font(.caption2)
-                        .foregroundStyle(Theme.tertiary)
+                } value: {
+                    HStack {
+                        // A domain has nowhere to wrap, so it scales instead.
+                        Text("sahilramani.com")
+                            .foregroundStyle(Theme.accent)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.5)
+                        Image(systemName: "arrow.up.right")
+                            .font(.caption2)
+                            .foregroundStyle(Theme.tertiary)
+                    }
                 }
                 .font(.tabsSubhead)
                 .padding(.vertical, Theme.Space.m)
@@ -123,9 +128,9 @@ struct AboutView: View {
     }
 
     private func infoRow(_ label: String, _ value: String) -> some View {
-        HStack {
+        FittingRow {
             Text(label).foregroundStyle(Theme.label)
-            Spacer()
+        } value: {
             Text(value).foregroundStyle(Theme.secondary).monospacedDigit()
         }
         .font(.tabsSubhead)

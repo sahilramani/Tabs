@@ -139,6 +139,7 @@ struct SubscriptionDetailView: View {
             Text(rateLine)
                 .font(.subheadline)
                 .foregroundStyle(Theme.secondary)
+                .multilineTextAlignment(.center)
 
             statusChip
         }
@@ -198,7 +199,9 @@ struct SubscriptionDetailView: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
-        .background(background, in: Capsule())
+        // A capsule while the text is one line; wrapped text needs corners
+        // that don't cut into it.
+        .background(background, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
     // MARK: - Billing card
@@ -262,11 +265,13 @@ struct SubscriptionDetailView: View {
 
     private func valueRow(_ label: String, value: String, chevron: Bool) -> some View {
         HStack {
-            Text(label)
-                .foregroundStyle(Theme.label)
-            Spacer()
-            Text(value)
-                .foregroundStyle(Theme.secondary)
+            FittingRow {
+                Text(label)
+                    .foregroundStyle(Theme.label)
+            } value: {
+                Text(value)
+                    .foregroundStyle(Theme.secondary)
+            }
             if chevron {
                 Image(systemName: "chevron.right")
                     .font(.system(size: 13, weight: .semibold))
@@ -300,14 +305,8 @@ struct SubscriptionDetailView: View {
                 NavigationLink {
                     ChargesListView(subscription: subscription)
                 } label: {
-                    HStack {
-                        Text("Matched charges")
-                            .foregroundStyle(Theme.label)
-                        Spacer()
-                        Text("\(subscription.charges.count)")
-                            .foregroundStyle(Theme.secondary)
-                            .monospacedDigit()
-                    }
+                    valueRow("Matched charges", value: "\(subscription.charges.count)", chevron: false)
+                        .monospacedDigit()
                 }
             }
         }
@@ -322,19 +321,13 @@ struct SubscriptionDetailView: View {
                 Button {
                     markCancelled()
                 } label: {
-                    Text("Cancel Subscription")
-                        .font(.headline)
-                        .foregroundStyle(Theme.warning)
-                        .frame(maxWidth: .infinity)
+                    actionLabel("Cancel Subscription", color: Theme.warning)
                 }
             } else {
                 Button {
                     restore()
                 } label: {
-                    Text("Restore Subscription")
-                        .font(.headline)
-                        .foregroundStyle(Theme.accent)
-                        .frame(maxWidth: .infinity)
+                    actionLabel("Restore Subscription", color: Theme.accent)
                 }
             }
         }
@@ -343,10 +336,7 @@ struct SubscriptionDetailView: View {
             Button {
                 isShowingDeleteConfirmation = true
             } label: {
-                Text("Delete Subscription")
-                    .font(.headline)
-                    .foregroundStyle(Theme.destructive)
-                    .frame(maxWidth: .infinity)
+                actionLabel("Delete Subscription", color: Theme.destructive)
             }
         } footer: {
             VStack(spacing: 4) {
@@ -356,6 +346,14 @@ struct SubscriptionDetailView: View {
             .frame(maxWidth: .infinity)
             .multilineTextAlignment(.center)
         }
+    }
+
+    private func actionLabel(_ title: String, color: Color) -> some View {
+        Text(title)
+            .font(.headline)
+            .foregroundStyle(color)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
     }
 
     /// "Detected from your bank statements · Added Jun 10, 2026"-style footer.
@@ -408,21 +406,21 @@ private struct ChargesListView: View {
             Section {
                 ForEach(subscription.charges) { charge in
                     VStack(alignment: .leading, spacing: 2) {
-                        HStack {
+                        FittingRow {
                             Text(charge.dateText)
                                 .foregroundStyle(Theme.secondary)
-                            Spacer()
+                        } value: {
                             Text(charge.formattedAmount)
                                 .monospacedDigit()
                                 .foregroundStyle(Theme.accent)
                         }
                         .font(.subheadline)
 
-                        // Raw statement line — evidence for this charge.
+                        // Raw statement line, in full: it is the evidence for
+                        // this charge, and this screen exists to show it.
                         Text(charge.rawLine)
                             .font(.caption2.monospaced())
                             .foregroundStyle(Theme.tertiary)
-                            .lineLimit(1)
                     }
                 }
             } footer: {
