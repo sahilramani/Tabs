@@ -167,8 +167,7 @@ final class ScreenTests: XCTestCase {
     func testImportAndSave() {
         walk = "saved"
         launch(.standard)
-        app.buttons["Add subscriptions"].firstMatch.tap()
-        element("Try sample statements").tap()
+        choose("Try sample statements")
         importSamples()
 
         let save = app.buttons.matching(NSPredicate(format: "label MATCHES 'Save [0-9]+ subscriptions'")).firstMatch
@@ -190,8 +189,7 @@ final class ScreenTests: XCTestCase {
     func testManualEntry() {
         walk = "manual"
         launch(.standard)
-        app.buttons["Add subscriptions"].firstMatch.tap()
-        element("Add manually").tap()
+        choose("Add manually")
 
         let add = app.buttons["Add"].firstMatch
         XCTAssertTrue(add.waitForExistence(timeout: 10), "Nowhere to add a subscription by hand")
@@ -445,12 +443,21 @@ final class ScreenTests: XCTestCase {
 
     private func row(_ name: String) -> XCUIElement { element("\(name), ") }
 
+    /// Opens the import sheet and picks one of its options. A sheet ignores
+    /// taps while it slides in.
+    private func choose(_ option: String) {
+        app.buttons["Add subscriptions"].firstMatch.tap()
+        Thread.sleep(forTimeInterval: 1)
+        scrollDown(to: element(option)).tap()
+    }
+
     /// From the sample statements sheet to the review of what they contain.
     /// iOS 18 ignores a tap on a sheet that is still sliding in, so this taps
     /// again if nothing happened, as a person would.
     private func importSamples() {
         let start = app.buttons["Import all 4 statements"]
         let review = app.navigationBars["Review"]
+        _ = start.waitForExistence(timeout: 10)
         start.tap()
         if !review.waitForExistence(timeout: 10), start.exists {
             print("\(walk): the first tap on Import did nothing")
