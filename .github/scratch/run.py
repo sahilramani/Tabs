@@ -33,6 +33,7 @@ def run(name, times, label=""):
     ended = [l for l in lines if re.match(r"Test Case .*(passed|failed|skipped) \(", l)]
     passed = sum(" passed (" in l for l in ended)
     show(f"RESULT {name}{label}: {passed} of {times} passed in {time.time() - started:.0f} s")
+    show(*["  " + l[:300] for l in lines if re.search(r"^\w+: (SAVE|the first tap)|arrived as", l)], sep="\n")
     if passed == int(times):
         return True
     if not ended:

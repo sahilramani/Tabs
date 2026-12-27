@@ -451,6 +451,9 @@ final class ScreenTests: XCTestCase {
         let old = field.value as? String ?? ""
         field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count) + text)
         let save = app.alerts.buttons["Save"]
+        print("\(walk): SAVE \(save.frame) FIELD \(field.frame) ALERT \(app.alerts.firstMatch.frame)")
+        capture("alert-\(text)", pages: 1)
+        print("\(walk): SAVE \(save.frame) FIELD \(field.frame) ALERT \(app.alerts.firstMatch.frame)")
         save.tap()
         if !field.waitForNonExistence(timeout: 5) {
             print("\(walk): the first tap on Save did nothing")
