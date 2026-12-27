@@ -78,6 +78,13 @@ struct ScrollsWhenTall<Content: View>: View {
 }
 
 extension View {
+    /// Gives every text in a list row all of its lines. A stack offers its
+    /// views equal shares of the row's height, and one that needs more than
+    /// its share would lose a line.
+    func keepsAllLines() -> some View {
+        fixedSize(horizontal: false, vertical: true)
+    }
+
     /// Holds a list to a readable column in the middle of a wide screen, such
     /// as an unfolded iPhone Duo, so a label and its value stay together.
     func readableColumn() -> some View {

@@ -302,6 +302,7 @@ private struct CandidateCard: View {
                     .padding(.leading, 38)
             }
         }
+        .keepsAllLines()
         .padding(.vertical, 6)
         .opacity(draft.isSelected ? 1 : 0.55)
     }

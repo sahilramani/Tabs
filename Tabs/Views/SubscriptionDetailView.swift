@@ -142,9 +142,7 @@ struct SubscriptionDetailView: View {
             statusChip
         }
         .frame(maxWidth: .infinity)
-        // Otherwise the stack offers each text an equal share of the row's
-        // height, and the status can lose its second line.
-        .fixedSize(horizontal: false, vertical: true)
+        .keepsAllLines()
         .accessibilityElement(children: .combine)
     }
 
