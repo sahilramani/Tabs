@@ -102,8 +102,7 @@ final class ScreenTests: XCTestCase {
         capture("home")
         scrollUp(to: row("Netflix")).tap()
         capture("detail")
-        scrollUp(to: element("Next renewal")).tap()
-        capture("calendar", pages: 1)
+        openCalendar()
         scrollDown(to: element("Matched charges")).tap()
         capture("charges")
         goBack()
@@ -348,6 +347,8 @@ final class ScreenTests: XCTestCase {
             pull(charges, by: distance)
             XCTAssertFalse(element("NETFLIX.COM").exists, "Moving the review by \(distance) showed its charges")
         }
+        scrollUp(to: circle).tap()
+        XCTAssertEqual(circle.value as? String, "not selected", "A tap didn't deselect Netflix")
     }
 
     /// The only test on the real store: what was there stays there.
@@ -399,13 +400,19 @@ final class ScreenTests: XCTestCase {
         if allow.waitForExistence(timeout: 5) { allow.tap() }
     }
 
-    /// Opens the calendar below the next renewal, picks the 15th of the month
-    /// after the one it shows, and closes it.
-    private func pickRenewal() {
-        let renewal = element("Next renewal"), calendar = app.datePickers.firstMatch
-        scrollDown(to: renewal).tap()
-        XCTAssertTrue(calendar.waitForExistence(timeout: 5), "The calendar didn't open")
+    /// Opens the calendar below the next renewal.
+    @discardableResult
+    private func openCalendar() -> XCUIElement {
+        scrollUp(to: element("Next renewal")).tap()
+        let calendar = app.datePickers.firstMatch
+        XCTAssertTrue(calendar.waitForExistence(timeout: 5), "The calendar didn't open at \(walk)")
         capture("calendar", pages: 1)
+        return calendar
+    }
+
+    /// Picks the 15th of the month after the one the calendar opens with.
+    private func pickRenewal() {
+        let calendar = openCalendar()
         XCTAssertTrue(
             app.windows.firstMatch.frame.contains(calendar.frame) && !app.keyboards.firstMatch.exists,
             "The calendar at \(calendar.frame) isn't all in view"
@@ -421,7 +428,7 @@ final class ScreenTests: XCTestCase {
         the15th?.tap()
         XCTAssertTrue(element("Next renewal", " 15, ").waitForExistence(timeout: 5), "The next renewal didn't change")
 
-        renewal.tap()
+        element("Next renewal").tap()
         XCTAssertTrue(calendar.waitForNonExistence(timeout: 5), "The calendar didn't close")
     }
 

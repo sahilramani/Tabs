@@ -30,7 +30,6 @@ struct RenewalDatePicker: View {
                 isOpen: isOpen
             )
         }
-        .ignoresDrags()
         .accessibilityHint(isOpen ? "Closes the calendar" : "Opens a calendar")
         .id(Self.rowID)
 

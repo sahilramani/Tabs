@@ -38,6 +38,9 @@ extension View {
     /// For buttons that scroll along with the sheet they are in. From iOS 18
     /// on, those also fire when the finger on them scrolls the sheet or pulls
     /// it down. A tap gesture of their own makes them let go again.
+    ///
+    /// Not for a button that is a whole row of a list. The list tells drags
+    /// from taps itself there, and the gesture would keep the taps.
     func ignoresDrags() -> some View {
         simultaneousGesture(TapGesture())
     }
