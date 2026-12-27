@@ -72,27 +72,40 @@ struct TabsApp: App {
     }
     #endif
 
-    /// Builds the on-device store. If the existing store can't be opened — a
-    /// schema it can't migrate, or on-disk corruption — the local file is
-    /// removed and recreated rather than crash-looping on every launch. The
-    /// only data lost is the local subscription list, which the user can
-    /// rebuild by re-importing statements; nothing was ever off-device.
-    private static func makeContainer() -> ModelContainer {
-        let schema = Schema([Subscription.self])
+    /// Builds the on-device store at `url`, or at SwiftData's default
+    /// location when `url` is nil. The schema is versioned (`TabsMigrationPlan`)
+    /// so model changes migrate instead of failing. If the store still can't
+    /// be opened, it is moved aside, not deleted, and a fresh one is created:
+    /// the app keeps launching, and the old file stays on the device where a
+    /// later build can recover it.
+    static func makeContainer(at url: URL? = nil) -> ModelContainer {
+        let schema = Schema(versionedSchema: SchemaV1.self)
         // `cloudKitDatabase: .none` keeps data strictly on-device — no iCloud sync.
-        let configuration = ModelConfiguration(
-            schema: schema,
-            isStoredInMemoryOnly: false,
-            cloudKitDatabase: .none
-        )
+        let configuration: ModelConfiguration
+        if let url {
+            configuration = ModelConfiguration(schema: schema, url: url, cloudKitDatabase: .none)
+        } else {
+            configuration = ModelConfiguration(
+                schema: schema,
+                isStoredInMemoryOnly: false,
+                cloudKitDatabase: .none
+            )
+        }
+
+        func open() throws -> ModelContainer {
+            try ModelContainer(
+                for: schema,
+                migrationPlan: TabsMigrationPlan.self,
+                configurations: [configuration]
+            )
+        }
 
         do {
-            return try ModelContainer(for: schema, configurations: [configuration])
+            return try open()
         } catch {
-            // Recovery: drop the unreadable store and try once more.
-            destroyStore(at: configuration.url)
+            moveStoreAside(at: configuration.url)
             do {
-                return try ModelContainer(for: schema, configurations: [configuration])
+                return try open()
             } catch {
                 // A second failure on a freshly-cleared path means an in-memory
                 // fallback is the only way to keep the app usable this session.
@@ -107,12 +120,23 @@ struct TabsApp: App {
         }
     }
 
-    /// Removes the SwiftData store file and its SQLite sidecars.
-    private static func destroyStore(at url: URL) {
+    /// Renames the SwiftData store file and its SQLite sidecars to
+    /// `<name>.unreadable-<timestamp>[-wal|-shm]`, so a fresh store can be
+    /// created at the original path without destroying the old data.
+    static func moveStoreAside(at url: URL, now: Date = Date()) {
         let fileManager = FileManager.default
+        let stamp = Int(now.timeIntervalSince1970)
         for suffix in ["", "-wal", "-shm"] {
-            let sidecar = URL(fileURLWithPath: url.path + suffix)
-            try? fileManager.removeItem(at: sidecar)
+            let source = URL(fileURLWithPath: url.path + suffix)
+            guard fileManager.fileExists(atPath: source.path) else { continue }
+            let destination = URL(fileURLWithPath: url.path + ".unreadable-\(stamp)" + suffix)
+            do {
+                try fileManager.moveItem(at: source, to: destination)
+            } catch {
+                // Couldn't move it (e.g. a name clash): clearing the path is
+                // still the only way to launch, so fall back to removing it.
+                try? fileManager.removeItem(at: source)
+            }
         }
     }
 }

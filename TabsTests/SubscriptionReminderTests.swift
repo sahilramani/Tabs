@@ -54,4 +54,43 @@ final class SubscriptionReminderTests: XCTestCase {
             Calendar.current.startOfDay(for: renewal)
         )
     }
+
+    // MARK: - Upcoming reminders
+
+    func testFireDatesCoverTheNextThreeRenewals() {
+        let renewal = date(2026, 7, 19)
+        let now = date(2026, 7, 1)
+        let fires = NotificationManager.fireDates(
+            for: renewal, cycle: .monthly, daysBefore: 3, now: now
+        )
+        let days = fires.map { Calendar.current.startOfDay(for: $0) }
+        XCTAssertEqual(days, [date(2026, 7, 16), date(2026, 8, 16), date(2026, 9, 16)].map {
+            Calendar.current.startOfDay(for: $0)
+        })
+    }
+
+    func testMonthEndRenewalsDoNotDriftToTheTwentyEighth() {
+        let dates = BillingCycle.monthly.renewalDates(startingAt: date(2026, 1, 31), count: 3)
+        let days = dates.map { Calendar.current.component(.day, from: $0) }
+        XCTAssertEqual(days, [31, 28, 31])
+    }
+
+    func testOnlyThePastDueFirstReminderIsClamped() {
+        let renewal = date(2026, 7, 19)
+        let now = date(2026, 7, 18)
+        let fires = NotificationManager.fireDates(
+            for: renewal, cycle: .weekly, daysBefore: 3, now: now
+        )
+        XCTAssertEqual(fires.count, 3)
+        XCTAssertTrue(fires.allSatisfy { $0 > now })
+        XCTAssertEqual(
+            Calendar.current.startOfDay(for: fires[1]),
+            Calendar.current.startOfDay(for: date(2026, 7, 23))
+        )
+    }
+
+    func testRequestIdentifiersIncludeTheLegacySingleReminder() {
+        let ids = NotificationManager.requestIdentifiers(base: "ABC")
+        XCTAssertEqual(ids, ["ABC", "ABC.0", "ABC.1", "ABC.2"])
+    }
 }

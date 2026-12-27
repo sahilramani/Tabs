@@ -36,6 +36,36 @@ final class NotificationManager {
         return max(target, now.addingTimeInterval(5))
     }
 
+    /// How many upcoming renewals each subscription gets a reminder for.
+    /// Reminders are one-shot, and the app can only reschedule when it runs,
+    /// so a single reminder went silent after one cycle if Tabs was never
+    /// reopened. Three cycles covers a quarter of monthly renewals. iOS keeps
+    /// only the 64 soonest pending requests, so with many subscriptions the
+    /// far-off ones are dropped first and refilled on the next launch.
+    nonisolated static let remindersPerSubscription = 3
+
+    /// Fire dates for the next `count` renewals starting at `renewalDate`,
+    /// each `daysBefore` days ahead of its renewal and never in the past.
+    nonisolated static func fireDates(
+        for renewalDate: Date,
+        cycle: BillingCycle,
+        daysBefore: Int,
+        count: Int = remindersPerSubscription,
+        now: Date = Date(),
+        calendar: Calendar = .current
+    ) -> [Date] {
+        cycle.renewalDates(startingAt: renewalDate, count: count, calendar: calendar).map {
+            fireDate(for: $0, daysBefore: daysBefore, now: now, calendar: calendar)
+        }
+    }
+
+    /// Request identifiers for one subscription's reminders. The bare base id
+    /// is included because earlier builds scheduled a single request
+    /// under it, and those must still be cancelled.
+    nonisolated static func requestIdentifiers(base: String) -> [String] {
+        [base] + (0..<remindersPerSubscription).map { "\(base).\($0)" }
+    }
+
     /// Requests notification permission. Safe to call repeatedly.
     @discardableResult
     func requestAuthorization() async -> Bool {
@@ -57,14 +87,15 @@ final class NotificationManager {
         return settings.authorizationStatus != .denied
     }
 
-    /// Schedules a local renewal reminder for `subscription` and stores the
-    /// request identifier back on the model so it can be cancelled/replaced.
+    /// Schedules local reminders for `subscription`'s next few renewals and
+    /// stores the base request identifier on the model so they can be
+    /// cancelled or replaced.
     func scheduleRenewalReminder(for subscription: Subscription) async {
         let center = UNUserNotificationCenter.current()
 
-        // Replace any existing reminder for this subscription.
+        // Replace any existing reminders for this subscription.
         if let existing = subscription.notificationIdentifier {
-            center.removePendingNotificationRequests(withIdentifiers: [existing])
+            center.removePendingNotificationRequests(withIdentifiers: Self.requestIdentifiers(base: existing))
         }
 
         let content = UNMutableNotificationContent()
@@ -72,24 +103,31 @@ final class NotificationManager {
         content.body = "\(subscription.name) renews soon (\(subscription.formattedPrice)). Cancel it now if you don't need it."
         content.sound = .default
 
-        // Fire the subscription's own lead time before renewal — never in the past.
-        let triggerDate = Self.fireDate(
-            for: subscription.renewalDate, daysBefore: subscription.reminderDaysBefore
+        let base = subscription.id.uuidString
+        let fireDates = Self.fireDates(
+            for: subscription.renewalDate,
+            cycle: subscription.billingCycle,
+            daysBefore: subscription.reminderDaysBefore
         )
 
-        let components = Calendar.current.dateComponents(
-            [.year, .month, .day, .hour, .minute], from: triggerDate
-        )
-        let trigger = UNCalendarNotificationTrigger(dateMatching: components, repeats: false)
-
-        let identifier = subscription.id.uuidString
-        let request = UNNotificationRequest(identifier: identifier, content: content, trigger: trigger)
-
-        do {
-            try await center.add(request)
-            subscription.notificationIdentifier = identifier
-        } catch {
-            // Non-fatal — keep the saved subscription even if scheduling failed.
+        var scheduledAny = false
+        for (index, fireDate) in fireDates.enumerated() {
+            let components = Calendar.current.dateComponents(
+                [.year, .month, .day, .hour, .minute], from: fireDate
+            )
+            let trigger = UNCalendarNotificationTrigger(dateMatching: components, repeats: false)
+            let request = UNNotificationRequest(
+                identifier: "\(base).\(index)", content: content, trigger: trigger
+            )
+            do {
+                try await center.add(request)
+                scheduledAny = true
+            } catch {
+                // Non-fatal: keep the saved subscription even if scheduling failed.
+            }
+        }
+        if scheduledAny {
+            subscription.notificationIdentifier = base
         }
     }
 
@@ -97,7 +135,7 @@ final class NotificationManager {
     func cancelReminder(for subscription: Subscription) {
         guard let identifier = subscription.notificationIdentifier else { return }
         UNUserNotificationCenter.current()
-            .removePendingNotificationRequests(withIdentifiers: [identifier])
+            .removePendingNotificationRequests(withIdentifiers: Self.requestIdentifiers(base: identifier))
         subscription.notificationIdentifier = nil
     }
 }

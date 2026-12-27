@@ -50,6 +50,17 @@ enum BillingCycle: String, Codable, CaseIterable, Identifiable, Sendable {
         return calendar.date(byAdding: component, value: value, to: date) ?? date
     }
 
+    /// The renewal at `date` followed by the next `count - 1` renewals, each
+    /// offset from `date` itself rather than chained, so a cycle anchored on
+    /// the 31st lands on the last day of short months without drifting to
+    /// the 28th for the rest of the year.
+    func renewalDates(startingAt date: Date, count: Int, calendar: Calendar = .current) -> [Date] {
+        let (component, value) = period
+        return (0..<max(count, 0)).map { n in
+            calendar.date(byAdding: component, value: value * n, to: date) ?? date
+        }
+    }
+
     /// Multiplier that converts a single charge in this cycle into its
     /// equivalent *monthly* cost. Used for the home-screen spend summary so a
     /// $120/yr plan and a $10/mo plan compare on the same axis.
