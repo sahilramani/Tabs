@@ -427,7 +427,7 @@ private struct ChargesListView: View {
                         // this charge, and this screen exists to show it.
                         Text(charge.rawLine)
                             .font(.caption2.monospaced())
-                            .foregroundStyle(Theme.tertiary)
+                            .foregroundStyle(Theme.secondary)
                     }
                 }
             } footer: {

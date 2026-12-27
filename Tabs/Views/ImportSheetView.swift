@@ -168,7 +168,7 @@ struct ImportSheetView: View {
             Text("Everything is read locally. Nothing leaves this iPhone.")
                 .font(.caption)
         }
-        .foregroundStyle(Theme.tertiary)
+        .foregroundStyle(Theme.secondary)
         .frame(maxWidth: .infinity)
     }
 }

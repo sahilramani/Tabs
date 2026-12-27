@@ -55,7 +55,7 @@ struct AboutView: View {
 
             Text(AppInfo.displayVersion)
                 .font(.tabsCaption)
-                .foregroundStyle(Theme.tertiary)
+                .foregroundStyle(Theme.secondary)
         }
         .frame(maxWidth: .infinity)
         .padding(.top, Theme.Space.l)

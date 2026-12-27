@@ -56,6 +56,8 @@ heuristics may still change between releases.
   while it is being edited too, and a value moves below its label once the two
   no longer fit on one line. Messages that outgrow the screen scroll, and a
   scan can still be cancelled.
+- Statement lines, dates in the trash and on cancelled rows, the privacy note
+  and the app version are dark enough to read.
 - VoiceOver reads out the Cancel button during a scan. It was merged into the
   scan's status, which never mentioned it.
 - A merchant seen only once no longer arrives pre-selected as a monthly

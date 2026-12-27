@@ -929,7 +929,7 @@ private struct SubscriptionRow: View {
             if dynamicTypeSize.isAccessibilitySize {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 12) {
-                        BrandAvatar(name: subscription.name)
+                        avatar
                         nameAndSubtitle
                     }
                     priceAndCycle
@@ -937,7 +937,7 @@ private struct SubscriptionRow: View {
                 }
             } else {
                 HStack(spacing: 12) {
-                    BrandAvatar(name: subscription.name)
+                    avatar
                     nameAndSubtitle
                     Spacer()
                     priceAndCycle
@@ -945,17 +945,23 @@ private struct SubscriptionRow: View {
             }
         }
         .padding(.vertical, 4)
-        // A cancelled row reads as archived, not actionable.
-        .opacity(subscription.isActive ? 1 : 0.55)
         // One element for VoiceOver: "Netflix, renews in 3 days, $15.49".
         .accessibilityElement(children: .combine)
     }
+
+    // A cancelled row reads as archived, not actionable: the icon fades and
+    // the text turns gray, but stays dark enough to read.
+    private var avatar: some View {
+        BrandAvatar(name: subscription.name)
+            .opacity(subscription.isActive ? 1 : 0.55)
+    }
+    private var textColor: Color { subscription.isActive ? Theme.label : Theme.secondary }
 
     private var nameAndSubtitle: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(subscription.name)
                 .font(.headline)
-                .foregroundStyle(Theme.label)
+                .foregroundStyle(textColor)
             subtitle
                 .font(.footnote)
         }
@@ -967,8 +973,8 @@ private struct SubscriptionRow: View {
             Text(subscription.formattedPrice)
                 .font(.body.weight(.semibold))
                 .monospacedDigit()
-                .foregroundStyle(Theme.label)
-                .strikethrough(!subscription.isActive, color: Theme.tertiary)
+                .foregroundStyle(textColor)
+                .strikethrough(!subscription.isActive, color: Theme.secondary)
             if subscription.isActive, subscription.billingCycle != .monthly {
                 Text(subscription.billingCycle.shortSuffix)
                     .font(.caption2)
@@ -983,7 +989,7 @@ private struct SubscriptionRow: View {
     private var subtitle: some View {
         if let cancelledAt = subscription.cancelledAt {
             Text("Cancelled \(cancelledAt.formatted(.dateTime.month(.abbreviated).day()))")
-                .foregroundStyle(Theme.tertiary)
+                .foregroundStyle(Theme.secondary)
         } else {
             let days = subscription.daysUntilRenewal
             switch days {

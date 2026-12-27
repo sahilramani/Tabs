@@ -136,7 +136,7 @@ private struct TrashRow: View {
             if dynamicTypeSize.isAccessibilitySize {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 12) {
-                        BrandAvatar(name: subscription.name)
+                        avatar
                         nameAndDate
                     }
                     price
@@ -144,7 +144,7 @@ private struct TrashRow: View {
                 }
             } else {
                 HStack(spacing: 12) {
-                    BrandAvatar(name: subscription.name)
+                    avatar
                     nameAndDate
                     Spacer()
                     price
@@ -152,22 +152,26 @@ private struct TrashRow: View {
             }
         }
         .padding(.vertical, 4)
-        .opacity(0.7)
         .accessibilityElement(children: .combine)
+    }
+
+    /// Faded like a cancelled row's, beside text that stays readable.
+    private var avatar: some View {
+        BrandAvatar(name: subscription.name).opacity(0.55)
     }
 
     private var nameAndDate: some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(subscription.name)
                 .font(.tabsHeadline)
-                .foregroundStyle(Theme.label)
+                .foregroundStyle(Theme.secondary)
             if let deletedAt = subscription.deletedAt {
                 HStack(spacing: Theme.Space.xs) {
                     Image(systemName: "trash")
                     Text("Deleted \(deletedAt.formatted(.dateTime.month().day()))")
                 }
                 .font(.tabsCaption)
-                .foregroundStyle(Theme.tertiary)
+                .foregroundStyle(Theme.secondary)
             }
         }
     }
@@ -177,7 +181,7 @@ private struct TrashRow: View {
             .font(.body.weight(.semibold))
             .monospacedDigit()
             .foregroundStyle(Theme.secondary)
-            .strikethrough(true, color: Theme.tertiary)
+            .strikethrough(true, color: Theme.secondary)
     }
 }
 
