@@ -76,6 +76,7 @@ jobs:
             -project Tabs.xcodeproj \
             -scheme Tabs \
             -destination "$DESTINATION" \
+            -collect-test-diagnostics never \
             CODE_SIGNING_ALLOWED=NO
 
       # The unit tests run inside an idle app, so this is what launches it.
@@ -88,4 +89,5 @@ jobs:
             -destination "$DESTINATION" \
             -only-testing:TabsUITests/ScreenTests/testImportEditAndSave \
             -only-testing:TabsUITests/ScreenTests/testListSurvivesARelaunch \
+            -collect-test-diagnostics never \
             CODE_SIGNING_ALLOWED=NO

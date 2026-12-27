@@ -30,7 +30,8 @@ test: ## Run the unit test suite on a simulator
 screens: ## Open every screen at several text sizes; screenshots land in build/screens
 	rm -rf build/screens build/screens.xcresult
 	xcodebuild test -scheme TabsUITests -destination "id=$(SIM)" \
-		-derivedDataPath $(DERIVED) -resultBundlePath build/screens.xcresult; \
+		-derivedDataPath $(DERIVED) -resultBundlePath build/screens.xcresult \
+		-collect-test-diagnostics never; \
 		status=$$?; ./scripts/export-screens.py build/screens.xcresult build/screens; exit $$status
 
 run: ## Build, install, and launch on a simulator (SEED=1 for demo data; SCREEN=import|review|detail to open a screen)

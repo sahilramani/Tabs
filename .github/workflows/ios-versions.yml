@@ -63,8 +63,10 @@ jobs:
       - name: Unit tests
         run: |
           set -o pipefail
+          # Without the flag, one failure adds minutes of simulator diagnostics.
           xcodebuild test -scheme Tabs -destination "$DESTINATION" \
-            -derivedDataPath build/DerivedData CODE_SIGNING_ALLOWED=NO
+            -derivedDataPath build/DerivedData -collect-test-diagnostics never \
+            CODE_SIGNING_ALLOWED=NO
 
       # Worth having even when a unit test fails.
       - name: Every screen
@@ -73,7 +75,7 @@ jobs:
           set -o pipefail
           xcodebuild test -scheme TabsUITests -destination "$DESTINATION" \
             -derivedDataPath build/DerivedData -resultBundlePath build/screens.xcresult \
-            CODE_SIGNING_ALLOWED=NO
+            -collect-test-diagnostics never CODE_SIGNING_ALLOWED=NO
 
       - name: Export screenshots
         if: ${{ !cancelled() && env.DESTINATION }}
