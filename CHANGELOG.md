@@ -55,10 +55,12 @@ heuristics may still change between releases.
 - Scanning a screenshot of a bank app finds the charges in it. Text recognition
   reads a picture one column at a time, so no merchant was ever on a line with
   its amount, and the scan came back empty. A name that comes out one letter
-  off still counts as the same merchant.
+  off still counts as the same merchant, and a whole page saved as one long
+  picture works too.
 - Importing a newer statement keeps the earlier charges of a subscription, the
   name you gave it, and a yearly cycle that a single charge can't show. It used
   to replace all of that, and to add a renamed subscription a second time.
+- Typing a price keeps every digit. On iOS 26.5, 25 could end up as $2.00.
 - Statements that write dates as "Dec 18" no longer lose every merchant that
   Tabs doesn't know by name.
 - Money that comes in isn't taken for a charge, nor a date like 18.12.2026 for
