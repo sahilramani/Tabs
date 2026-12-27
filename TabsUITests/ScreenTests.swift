@@ -102,6 +102,10 @@ final class ScreenTests: XCTestCase {
         capture("home")
         scrollUp(to: row("Netflix")).tap()
         capture("detail")
+        app.buttons["Edit"].tap()
+        XCTAssertTrue(fieldWithCursor.waitForExistence(timeout: 10), "Edit doesn't start with the name at \(walk)")
+        capture("edit")
+        app.buttons["Cancel"].firstMatch.tap()
         openCalendar()
         scrollDown(to: element("Matched charges")).tap()
         capture("charges")
@@ -218,20 +222,16 @@ final class ScreenTests: XCTestCase {
         }
         pickRenewal()
 
-        var name = "Netflix", price = "$15.49"
-        // Alerts to type in, which would crash on iOS 17, as above.
-        if #available(iOS 18.0, *) {
-            app.buttons["Edit"].tap()
-            save("Cinema")
-            scrollUp(to: element("Price, ")).tap()
-            save("20")
-            (name, price) = ("Cinema", "$20.00")
-        }
-        XCTAssertTrue(element("Price", price).waitForExistence(timeout: 5), "The price didn't change")
+        app.buttons["Edit"].tap()
+        replace("Netflix", with: "Cinema")
+        scrollUp(to: element("Price, ")).tap()
+        replace("15.49", with: "20")
+
+        XCTAssertTrue(element("Price", "$20.00").waitForExistence(timeout: 5), "The price didn't change")
         capture("detail", pages: 1)
         goBack()
         XCTAssertTrue(
-            element("\(name), ", " 15, ", price, "/yr").waitForExistence(timeout: 10),
+            element("Cinema, ", " 15, ", "$20.00", "/yr").waitForExistence(timeout: 10),
             "The list doesn't show the changes"
         )
     }
@@ -440,26 +440,26 @@ final class ScreenTests: XCTestCase {
         XCTAssertTrue(hasText(), "Typing \(text) left \(field.value ?? "nothing")")
     }
 
-    /// Replaces the text in the alert on screen and saves it. The alert moves
-    /// when the keyboard changes its height, and a tap that misses the button
-    /// is made again, as a person would.
-    private func save(_ text: String) {
-        let field = app.alerts.textFields.firstMatch
-        XCTAssertTrue(field.waitForExistence(timeout: 5), "Nowhere to type \(text)")
-        // Behind the text, which leaves the cursor at its end.
-        field.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
-        let old = field.value as? String ?? ""
-        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count) + text)
-        let save = app.alerts.buttons["Save"]
-        print("\(walk): SAVE \(save.frame) FIELD \(field.frame) ALERT \(app.alerts.firstMatch.frame)")
-        capture("alert-\(text)", pages: 1)
-        print("\(walk): SAVE \(save.frame) FIELD \(field.frame) ALERT \(app.alerts.firstMatch.frame)")
+    /// The field that takes what is typed.
+    private var fieldWithCursor: XCUIElement {
+        textFields.matching(NSPredicate(format: "hasKeyboardFocus == true")).firstMatch
+    }
+
+    /// Types over what the sheet that just opened has its cursor behind, and
+    /// saves it.
+    private func replace(_ old: String, with text: String) {
+        let field = fieldWithCursor
+        XCTAssertTrue(field.waitForExistence(timeout: 10), "There is no cursor to replace \(old) with")
+        let value = field.value as? String ?? ""
+        XCTAssertTrue(value.contains(old), "The cursor is in \(value), not in \(old)")
+        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: value.count))
+        let save = app.buttons["Save"].firstMatch
+        XCTAssertFalse(save.isEnabled, "Save works without the \(old) that was deleted")
+        enter(text, into: field)
         save.tap()
-        if !field.waitForNonExistence(timeout: 5) {
-            print("\(walk): the first tap on Save did nothing")
-            save.tap()
-        }
-        XCTAssertTrue(field.waitForNonExistence(timeout: 5), "Save doesn't close the alert")
+        XCTAssertTrue(
+            app.navigationBars["Edit Subscription"].waitForNonExistence(timeout: 10), "Save doesn't close the sheet"
+        )
     }
 
     private func row(_ name: String) -> XCUIElement { element("\(name), ") }

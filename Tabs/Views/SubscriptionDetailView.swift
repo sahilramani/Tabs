@@ -31,11 +31,8 @@ struct SubscriptionDetailView: View {
     /// the reminder is only re-scheduled on the way out if something changed.
     @State private var entrySnapshot: BillingSnapshot?
 
-    // Edit affordances.
-    @State private var isShowingRenameAlert = false
-    @State private var draftName = ""
-    @State private var isShowingPriceAlert = false
-    @State private var draftPrice: Decimal?
+    /// Set while the sheet for the name and the price is open.
+    @State private var editedField: EditSubscriptionView.Field?
     @State private var isShowingDeleteConfirmation = false
 
     /// Reminder lead times offered in the picker, in days before renewal.
@@ -76,31 +73,11 @@ struct SubscriptionDetailView: View {
         }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button("Edit") {
-                    draftName = subscription.name
-                    isShowingRenameAlert = true
-                }
+                Button("Edit") { editedField = .name }
             }
         }
-        .alert("Rename Subscription", isPresented: $isShowingRenameAlert) {
-            TextField("Name", text: $draftName)
-            Button("Save") {
-                let trimmed = draftName.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !trimmed.isEmpty { subscription.name = trimmed }
-            }
-            Button("Cancel", role: .cancel) {}
-        }
-        .alert("Price", isPresented: $isShowingPriceAlert) {
-            TextField(
-                "Price",
-                value: $draftPrice,
-                format: .currency(code: subscription.currencyCode ?? CurrencyFormat.code)
-            )
-            .keyboardType(.decimalPad)
-            Button("Save") {
-                if let draftPrice, draftPrice > 0 { subscription.price = draftPrice }
-            }
-            Button("Cancel", role: .cancel) {}
+        .sheet(item: $editedField) { field in
+            EditSubscriptionView(subscription: subscription, startingWith: field)
         }
         .onAppear {
             if entrySnapshot == nil { entrySnapshot = currentSnapshot }
@@ -204,10 +181,8 @@ struct SubscriptionDetailView: View {
 
     private func billingCard(in list: ScrollViewProxy) -> some View {
         Section {
-            // Price → alert with a currency field.
             Button {
-                draftPrice = subscription.price
-                isShowingPriceAlert = true
+                editedField = .price
             } label: {
                 ValueRow(label: "Price", value: subscription.formattedPrice, hasChevron: true)
             }

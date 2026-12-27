@@ -32,42 +32,16 @@ struct AddSubscriptionView: View {
         !trimmedName.isEmpty && (price ?? 0) > 0
     }
 
-    /// The price field gets its own line at accessibility text sizes. One
-    /// layout either way, so changing the size mid-edit keeps the keyboard up.
-    private var priceLayout: AnyLayout {
-        dynamicTypeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
-            : AnyLayout(HStackLayout())
-    }
-
     var body: some View {
         NavigationStack {
             ScrollViewReader { list in
                 Form {
                     Section("Subscription") {
-                        HStack(spacing: Theme.Space.m) {
-                            BrandAvatar(name: trimmedName.isEmpty ? "?" : trimmedName, size: 44)
-                            // A placeholder doesn't wrap.
-                            NameField(
-                                placeholder: dynamicTypeSize.isAccessibilitySize ? "Name" : "Name (e.g. Netflix)",
-                                name: $name
-                            )
-                            .textInputAutocapitalization(.words)
-                        }
+                        NameRow(name: $name)
                     }
 
                     Section {
-                        priceLayout {
-                            Text("Price")
-                            TextField(
-                                CurrencyFormat.string(from: 9.99),
-                                value: $price,
-                                format: .currency(code: CurrencyFormat.code)
-                            )
-                            .keyboardType(.decimalPad)
-                            .multilineTextAlignment(dynamicTypeSize.isAccessibilitySize ? .leading : .trailing)
-                        }
-
+                        PriceRow(price: $price)
                         cycleRow
                         RenewalDatePicker(date: $renewalDate, list: list)
                     } header: {

@@ -15,6 +15,7 @@ struct NameField: View {
     let placeholder: String
     @Binding var name: String
     var editingColor = Theme.label
+    var startsEditing = false
 
     @FocusState private var isFocused: Bool
 
@@ -22,7 +23,7 @@ struct NameField: View {
         TextField(placeholder, text: $name, axis: .vertical)
             .font(.headline)
             .foregroundStyle(isFocused ? editingColor : Theme.label)
-            .focused($isFocused)
+            .focused($isFocused, startsEditing: startsEditing)
             .submitLabel(.done)
             // A field that wraps takes Return as a line break, so undo that
             // here. `onSubmit` never fires for one.

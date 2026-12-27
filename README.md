@@ -77,8 +77,10 @@ Tabs/
 │   ├── ContentView.swift              # Home: spend summary, active + cancelled lists
 │   ├── ImportSheetView.swift          # Add sheet: scan / PDF / folder / manual
 │   ├── ScanReviewView.swift           # Review/edit drafts, duplicate flags, save
-│   ├── SubscriptionDetailView.swift   # Edit price/cycle/renewal; cancel/restore/delete
+│   ├── SubscriptionDetailView.swift   # One subscription: billing, reminder; cancel/restore/delete
 │   ├── AddSubscriptionView.swift      # Manual entry form
+│   ├── EditSubscriptionView.swift     # Name and price of a saved subscription
+│   ├── SubscriptionFields.swift       # The name and price rows both forms share
 │   ├── SampleStatementsView.swift     # Bundled sample statements: read, then import
 │   ├── TrashView.swift                # Deleted subscriptions: restore or empty
 │   ├── AboutView.swift                # About sheet: version + privacy stance
