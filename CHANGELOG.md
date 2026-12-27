@@ -42,9 +42,9 @@ heuristics may still change between releases.
   pending notifications, and tops them up whenever it is opened.
 - Reminders resume after notification permission is turned back on. A
   subscription saved while it was off never got one.
-- The first save on iOS 27 gets its reminders. The system can refuse them right
-  after notifications are allowed, and Tabs gave up. It now asks again and
-  retries.
+- Reminders that iOS refuses are tried again. iOS 27 can turn them down right
+  after notifications are allowed, and Tabs gave up. It now asks again, there
+  and whenever it is opened.
 - The "Renewal reminders are off" banner follows the answer to the permission
   prompt right away, and also appears when iOS refuses the reminders.
 - A store that can't be opened is set aside instead of deleted, and Tabs says

@@ -12,6 +12,27 @@ import Observation
 import SwiftData
 import UserNotifications
 
+/// The parts of `UNUserNotificationCenter` that reminders use, so that tests
+/// can stand in for it.
+@MainActor
+protocol ReminderCenter {
+    func authorizationStatus() async -> UNAuthorizationStatus
+    func requestAuthorization(options: UNAuthorizationOptions) async throws -> Bool
+    func pendingIdentifiers() async -> [String]
+    func add(_ request: UNNotificationRequest) async throws
+    func removePendingNotificationRequests(withIdentifiers identifiers: [String])
+}
+
+extension UNUserNotificationCenter: ReminderCenter {
+    func authorizationStatus() async -> UNAuthorizationStatus {
+        await notificationSettings().authorizationStatus
+    }
+
+    func pendingIdentifiers() async -> [String] {
+        await pendingNotificationRequests().map(\.identifier)
+    }
+}
+
 /// Schedules on-device reminders before a subscription renews.
 ///
 /// `@MainActor`-isolated so the `Subscription` SwiftData model (which is not
@@ -24,7 +45,15 @@ import UserNotifications
 final class NotificationManager {
 
     static let shared = NotificationManager()
-    private init() {}
+
+    private let center: any ReminderCenter
+    /// How long to wait before trying refused reminders again.
+    private let retryDelay: Duration
+
+    init(center: any ReminderCenter = UNUserNotificationCenter.current(), retryDelay: Duration = .seconds(1)) {
+        self.center = center
+        self.retryDelay = retryDelay
+    }
 
     /// One reminder to schedule, copied out of the model so nothing reads
     /// SwiftData across an `await`.
@@ -108,7 +137,7 @@ final class NotificationManager {
     /// Failures are non-fatal: the subscription is still saved, the user just
     /// won't get a local reminder.
     private func ask(for options: UNAuthorizationOptions) async -> Bool {
-        (try? await UNUserNotificationCenter.current().requestAuthorization(options: options)) ?? false
+        (try? await center.requestAuthorization(options: options)) ?? false
     }
 
     /// Bumped by every change, so a refresh suspended mid-way notices its plan
@@ -131,16 +160,17 @@ final class NotificationManager {
             // A failed read must not look like an empty list and clear everything.
             guard let subscriptions = try? context.fetch(FetchDescriptor<Subscription>()) else { return }
             let isAccepted = await schedule(Self.plan(for: subscriptions), for: current)
-            let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+            let status = await center.authorizationStatus()
             if current != generation { continue }
             let isAllowed = status == .authorized || status == .provisional
-            if !isAccepted, isAllowed, retries < 20, !Task.isCancelled {
+            if !isAccepted, isAllowed, retries < 3, !Task.isCancelled {
                 // iOS 27 can refuse reminders although they are allowed, most
-                // of all right after the user said so. Asking again gets it
-                // back in step, and shows nothing once there is an answer.
+                // of all right after the user said so. Asking again can get it
+                // back in step, and shows nothing once there is an answer. The
+                // next launch or return to Tabs tries again after that.
                 retries += 1
                 _ = await ask(for: status == .provisional ? [.alert, .provisional] : [.alert, .sound, .badge])
-                try? await Task.sleep(for: .seconds(1))
+                try? await Task.sleep(for: retryDelay)
                 continue
             }
             // Before iOS 27, requests are accepted even when none will fire.
@@ -152,9 +182,8 @@ final class NotificationManager {
     /// Makes the pending requests match `planned`, unless `generation` moves on
     /// first. Returns `false` if the system refused any.
     private func schedule(_ planned: [PlannedReminder], for current: Int) async -> Bool {
-        let center = UNUserNotificationCenter.current()
         let wanted = Set(planned.map(\.identifier))
-        let pending = await center.pendingNotificationRequests().map(\.identifier)
+        let pending = await center.pendingIdentifiers()
         center.removePendingNotificationRequests(withIdentifiers: pending.filter { !wanted.contains($0) })
 
         var isAccepted = true
@@ -189,7 +218,8 @@ final class NotificationManager {
     /// Cancels every pending reminder for `subscription`.
     func cancelReminder(for subscription: Subscription) {
         generation += 1
-        UNUserNotificationCenter.current()
-            .removePendingNotificationRequests(withIdentifiers: Self.requestIdentifiers(base: subscription.id.uuidString))
+        center.removePendingNotificationRequests(
+            withIdentifiers: Self.requestIdentifiers(base: subscription.id.uuidString)
+        )
     }
 }
