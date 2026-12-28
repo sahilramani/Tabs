@@ -122,7 +122,8 @@ Every release:
 
 1. Run the *iOS versions* workflow (*Actions* → *iOS versions* → *Run
    workflow*) and look through its screenshots. It runs all tests on every iOS
-   version Tabs supports, and on iPhone Duo.
+   version Tabs supports, and on iPhone Duo. Jobs that GitHub has no Mac for
+   start again by themselves, so a run can take a few hours.
 2. Move the `Unreleased` notes in [CHANGELOG.md](CHANGELOG.md) under a new
    version heading with today's date.
 3. Bump `MARKETING_VERSION` to match.
