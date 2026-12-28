@@ -248,7 +248,7 @@ final class ScreenTests: XCTestCase {
         XCTAssertFalse(add.isEnabled, "Add works without a name and a price")
         enter("Gym", into: textFields.element(boundBy: 0))
         enter("25", into: textFields.element(boundBy: 1))
-        XCTAssertTrue(add.isEnabled, "Add doesn't work with a name and a price")
+        XCTAssertTrue(waitUntil(add, "isEnabled == true"), "Add doesn't work with a name and a price")
         pickRenewal()
         add.tap()
         allowNotifications()
@@ -322,7 +322,7 @@ final class ScreenTests: XCTestCase {
         element("Trash, 1 item").tap()
         swipe("Spotify", for: "Restore")
         XCTAssertTrue(home.waitForExistence(timeout: 10), "Restoring the last item didn't lead back")
-        XCTAssertFalse(element("Trash, ").exists, "The empty trash is still offered")
+        XCTAssertTrue(element("Trash, ").waitForNonExistence(timeout: 5), "The empty trash is still offered")
 
         swipe("Netflix", for: "Trash")
         element("Trash, 1 item").tap()
@@ -332,7 +332,7 @@ final class ScreenTests: XCTestCase {
         capture("empty-question", pages: 1)
         confirm.tap()
         XCTAssertTrue(home.waitForExistence(timeout: 10), "Emptying the trash didn't lead back")
-        XCTAssertFalse(row("Netflix").exists, "Netflix is still listed")
+        XCTAssertTrue(row("Netflix").waitForNonExistence(timeout: 5), "Netflix is still listed")
     }
 
     // MARK: - Touches
@@ -391,7 +391,7 @@ final class ScreenTests: XCTestCase {
             XCTAssertFalse(element("NETFLIX.COM").exists, "Moving the review by \(distance) showed its charges")
         }
         scrollUp(to: circle).tap()
-        XCTAssertEqual(circle.value as? String, "not selected", "A tap didn't deselect Netflix")
+        XCTAssertTrue(waitUntil(circle, "value == 'not selected'"), "A tap didn't deselect Netflix")
     }
 
     /// The only test on the real store: what was there stays there.
@@ -478,8 +478,15 @@ final class ScreenTests: XCTestCase {
     private func enter(_ text: String, into field: XCUIElement) {
         field.tap()
         field.typeText(text)
-        let value = field.value as? String ?? ""
-        XCTAssertTrue(value.contains(text), "Typing \(text) left \(value)")
+        XCTAssertTrue(waitUntil(field, "value CONTAINS %@", text), "Typing \(text) left \(field.value ?? "nothing")")
+    }
+
+    /// Gives `element` a moment to match `state`. What was typed or tapped just
+    /// before may not show yet, above all on a busy Mac.
+    private func waitUntil(_ element: XCUIElement, _ state: String, _ arguments: Any...) -> Bool {
+        let predicate = NSPredicate(format: state, argumentArray: arguments)
+        let match = XCTNSPredicateExpectation(predicate: predicate, object: element)
+        return XCTWaiter().wait(for: [match], timeout: 5) == .completed
     }
 
     /// The field that takes what is typed.
@@ -496,7 +503,7 @@ final class ScreenTests: XCTestCase {
         XCTAssertTrue(value.contains(old), "The cursor is in \(value), not in \(old)")
         field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: value.count))
         let save = app.buttons["Save"].firstMatch
-        XCTAssertFalse(save.isEnabled, "Save works without the \(old) that was deleted")
+        XCTAssertTrue(waitUntil(save, "isEnabled == false"), "Save works without the \(old) that was deleted")
         enter(text, into: field)
         save.tap()
         XCTAssertTrue(
