@@ -9,6 +9,10 @@ heuristics may still change between releases.
 
 ## [Unreleased]
 
+### Added
+- Checks that GitHub had no Mac for start again by themselves. They used to stay
+  red although nothing had run.
+
 ## [0.3.1] - 2026-12-27
 
 ### Added
